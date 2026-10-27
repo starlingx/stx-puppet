@@ -883,7 +883,7 @@ class platform::kubernetes::master::init
       logoutput => true,
     }
 
-    # Regenerate CPUShares since we may reconfigure number of platform cpus
+    # Regenerate CPUWeight since we may reconfigure number of platform cpus
     file { '/etc/systemd/system/kubelet.service.d/kubelet-cpu-shares.conf':
       ensure  => file,
       content => template('platform/kubelet-cpu-shares.conf.erb'),
@@ -1014,7 +1014,7 @@ class platform::kubernetes::worker::init
     mode    => '0644',
   }
 
-  # Regenerate CPUShares since we may reconfigure number of platform cpus
+  # Regenerate CPUWeight since we may reconfigure number of platform cpus
   -> file { '/etc/systemd/system/kubelet.service.d/kubelet-cpu-shares.conf':
     ensure  => file,
     content => template('platform/kubelet-cpu-shares.conf.erb'),

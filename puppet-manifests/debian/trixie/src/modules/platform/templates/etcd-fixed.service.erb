@@ -27,7 +27,6 @@ SystemCallErrorNumber=EPERM
 
 # cgroup performance engineering
 Slice=<%= scope['platform::k8splatform::params::slice'] %>
-CPUShares=<%= scope['platform::k8splatform::params::etcd_shares'] %>
 CPUWeight=<%= 1 + ((scope['platform::k8splatform::params::etcd_shares'] - 2) * 9999) / 262142 %>
 Nice=-19
 IOSchedulingClass=best-effort

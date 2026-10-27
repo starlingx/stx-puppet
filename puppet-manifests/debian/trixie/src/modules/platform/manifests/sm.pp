@@ -1302,7 +1302,6 @@ class platform::sm
     # cgroup engineering generally applied to all nodes.
     $disable_cpu = @("DISABLECPU"/L)
       [Service]
-      CPUShares=1024
       CPUWeight=100
       CPUQuota=
       CPUQuotaPeriodSec=

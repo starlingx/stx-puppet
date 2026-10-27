@@ -132,11 +132,10 @@ class platform::docker::proxyconfig
 class platform::docker::cpusharesconfig
 {
   if $platform::params::distributed_cloud_role =='systemcontroller' {
-    # Define systemd DropIn override to set default CPUShares and
+    # Define systemd DropIn override to set default CPUWeight and
     # remove CPUQuota.
     $disable_cpu = @("DISABLECPU"/L)
       [Service]
-      CPUShares=1024
       CPUWeight=100
       CPUQuota=
       CPUQuotaPeriodSec=

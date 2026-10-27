@@ -107,11 +107,10 @@ class platform::dcmanager
       mode   => '0755',
     }
 
-    # Define systemd DropIn override to set default CPUShares and
+    # Define systemd DropIn override to set default CPUWeight and
     # remove CPUQuota.
     $disable_cpu = @("DISABLECPU"/L)
       [Service]
-      CPUShares=1024
       CPUWeight=100
       CPUQuota=
       CPUQuotaPeriodSec=
@@ -128,7 +127,7 @@ class platform::dcmanager
     # We do not want to affect software API performance.
     # We also remove the settings for services: pmon, sysinv-agent,
     # collectd, fm-api, sm-api, software-controller-daemon.
-    # There is no reason to limit their CPUShares on systemcontroller.
+    # There is no reason to limit their CPUWeight on systemcontroller.
     $service_names = [
       'cron',
       'pmon',
@@ -176,10 +175,9 @@ class platform::dcmanager
       require => File['/etc/systemd/system/fm-api.service.d'],
     }
 
-    # Define systemd DropIn override to set default CPUShares for init.scope
+    # Define systemd DropIn override to set default CPUWeight for init.scope
     $disable_scope_cpu = @("DISABLESCOPECPU"/L)
       [Scope]
-      CPUShares=1024
       CPUWeight=100
       | DISABLESCOPECPU
 
