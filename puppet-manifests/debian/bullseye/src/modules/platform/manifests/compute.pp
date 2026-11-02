@@ -91,12 +91,15 @@ class platform::compute::grub::params (
 
   $updated_audit = "audit=${g_audit}"
 
-  $cpu_vendor = $facts['processors']['models'][0]
-  $intel_pstate = ($cpu_vendor =~ /Intel/ and !empty($g_intel_pstate)) ? {
+  # Select the vendor specific pstate parameter from the CPU 'vendor_id'
+  # reported by the kernel. The installer keys off the same field, so both
+  # paths agree on which parameter belongs on the kernel command line.
+  $cpu_vendor_id = cpu_vendor_id()
+  $intel_pstate = ($cpu_vendor_id == 'GenuineIntel' and !empty($g_intel_pstate)) ? {
     true    => "intel_pstate=${g_intel_pstate}",
     default => '',
   }
-  $amd_pstate = ($cpu_vendor =~ /AMD/ and !empty($g_amd_pstate)) ? {
+  $amd_pstate = ($cpu_vendor_id == 'AuthenticAMD' and !empty($g_amd_pstate)) ? {
     true    => "amd_pstate=${g_amd_pstate}",
     default => '',
   }
