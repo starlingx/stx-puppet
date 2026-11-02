@@ -67,6 +67,10 @@ class platform::compute::grub::params (
     'audit_backlog_limit',
     'intel_pstate',
     'amd_pstate',
+    'tsc',
+    'pcie_aspm',
+    'nosoftlockup',
+    'rcu_nocb_poll',
   ],
 ) {
   include platform::sysctl::params
@@ -109,9 +113,40 @@ class platform::compute::grub::params (
     $kthread_prio = ''
   }
 
+  # Keep timekeeping, PCIe link power management and kernel housekeeping work
+  # off the isolated cores on low latency hosts, so a DPDK poll mode driver
+  # running there is not disturbed.
+  #
+  # tsc=reliable: skips the clocksource watchdog, which otherwise samples the
+  #   TSC against HPET or the ACPI PM timer and can surface as jitter. The
+  #   kernel disables the watchdog on its own only when the CPU has
+  #   TSC_ADJUST (Intel, AMD Zen 5), not on AMD Zen 4 EPYC; AMD recommends
+  #   this parameter for low latency. It also removes the periodic TSC_ADJUST
+  #   check that visits every CPU, isolated ones included. In exchange the TSC
+  #   sync checks at boot and CPU hotplug are skipped. Left off standard
+  #   hosts, where keeping these checks is the safer default.
+  # pcie_aspm=off: the kernel leaves the PCIe ASPM link states exactly as the
+  #   firmware configured them and never changes them. Low latency hosts
+  #   require ASPM disabled in the BIOS, so a device wakeup does not add link
+  #   retraining latency to an I/O completion.
+  # nosoftlockup: the softlockup detector runs on every CPU, isolated ones
+  #   included. Low latency hosts already set softlockup_panic=0, so the
+  #   detector can no longer act on what it finds; this removes its overhead
+  #   as well. Note that nmi_watchdog=0 is also set here, so a low latency
+  #   host is left without kernel lockup detection by design.
+  # rcu_nocb_poll: lets the rcuo kthreads poll for callbacks rather than
+  #   requiring the offloaded CPUs to wake them, which takes that work off the
+  #   isolated cores. In exchange the kthreads wake periodically on the
+  #   housekeeping cores, and they inherit rcutree.kthread_prio there.
+  if str2bool($platform::sysctl::params::low_latency) {
+    $determinism = 'tsc=reliable pcie_aspm=off nosoftlockup rcu_nocb_poll'
+  } else {
+    $determinism = ''
+  }
+
   $grub_updates = strip(
     # lint:ignore:140chars
-    "${eptad} ${g_hugepages} ${m_hugepages} ${default_pgsz} ${cpu_options} ${updated_audit} ${g_audit_backlog_limit} ${intel_pstate} ${amd_pstate} ${nmi_watchdog} ${skew_tick} ${kthread_prio}"
+    "${eptad} ${g_hugepages} ${m_hugepages} ${default_pgsz} ${cpu_options} ${updated_audit} ${g_audit_backlog_limit} ${intel_pstate} ${amd_pstate} ${nmi_watchdog} ${skew_tick} ${kthread_prio} ${determinism}"
     # lint:endignore:140chars
     )
 }
