@@ -316,14 +316,38 @@ class platform::sm
     $oam_ipv4_param_ip   = $platform::network::oam::ipv4::params::controller_address
     $oam_ipv4_param_mask = $platform::network::oam::ipv4::params::subnet_prefixlen
     exec { 'Configure OAM IPv4':
-      command => "sm-configure service_instance oam-ipv4 oam-ipv4 \"ip=${oam_ipv4_param_ip},cidr_netmask=${oam_ipv4_param_mask},nic=${oam_ip_interface},arp_count=7\"",
+      command => "sm-configure service_instance oam-ipv4 oam-ipv4 \"\"",
+    }
+    # EnvironmentFile for the systemd path (sysd-template): vip@oam-ipv4.service
+    # imports /etc/default/vip-services/oam-ipv4. This file is the only source
+    # of the instance parameters; the sm-configure service_instance line above
+    # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+    # the service.
+    file { '/etc/default/vip-services/oam-ipv4':
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0640',
+      content => "ip=${oam_ipv4_param_ip}\ncidr_netmask=${oam_ipv4_param_mask}\nnic=${oam_ip_interface}\narp_count=7\n",
     }
   }
   if $platform::network::oam::ipv6::params::subnet_version == $platform::params::ipv6 {
     $oam_ipv6_param_ip   = $platform::network::oam::ipv6::params::controller_address
     $oam_ipv6_param_mask = $platform::network::oam::ipv6::params::subnet_prefixlen
     exec { 'Configure OAM IPv6':
-      command => "sm-configure service_instance oam-ipv6 oam-ipv6 \"ip=${oam_ipv6_param_ip},cidr_netmask=${oam_ipv6_param_mask},nic=${oam_ip_interface},arp_count=7\"",
+      command => "sm-configure service_instance oam-ipv6 oam-ipv6 \"\"",
+    }
+    # EnvironmentFile for the systemd path (sysd-template): vip@oam-ipv6.service
+    # imports /etc/default/vip-services/oam-ipv6. This file is the only source
+    # of the instance parameters; the sm-configure service_instance line above
+    # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+    # the service.
+    file { '/etc/default/vip-services/oam-ipv6':
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0640',
+      content => "ip=${oam_ipv6_param_ip}\ncidr_netmask=${oam_ipv6_param_mask}\nnic=${oam_ip_interface}\narp_count=7\n",
     }
   }
 
@@ -915,6 +939,11 @@ class platform::sm
       exec { 'Deprovision oam-ipv4 service group member':
         command => 'sm-deprovision service-group-member oam-services oam-ipv4',
       }
+      # remove the env file on deprovision (/etc/default/vip-services
+      # is persistent, so a stale file would linger across reboots).
+      file { '/etc/default/vip-services/oam-ipv4':
+        ensure => absent,
+      }
     }
     if $platform::network::oam::ipv6::params::subnet_version == $platform::params::ipv6 {
       exec { 'Provision oam-ipv6 service group member':
@@ -923,6 +952,11 @@ class platform::sm
     } elsif $platform::network::oam::ipv6::params::subnet_version == undef {
       exec { 'Deprovision oam-ipv6 service group member':
         command => 'sm-deprovision service-group-member oam-services oam-ipv6',
+      }
+      # remove the env file on deprovision (/etc/default/vip-services
+      # is persistent, so a stale file would linger across reboots).
+      file { '/etc/default/vip-services/oam-ipv6':
+        ensure => absent,
       }
     }
 
@@ -1419,10 +1453,30 @@ class platform::sm::update_oam_config::runtime {
       exec { 'mark oam ipv4 addresses presence':
         command => 'touch /var/run/.network_oam_with_ipv4_addresses',
       }
+      # EnvironmentFile for the systemd path (sysd-template): the env file is the
+      # only source of the instance parameters and must exist before sm is started.
+      file { '/etc/default/vip-services/oam-ipv4':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        before  => Exec['pmon-start-sm'],
+        content => "ip=${oam_ipv4_param_ip}\ncidr_netmask=${oam_ipv4_param_mask}\nnic=${oam_ip_interface}\narp_count=7\n",
+      }
     }
     if $platform::network::oam::ipv6::params::subnet_version == 6 {
       exec { 'mark oam ipv6 addresses presence':
         command => 'touch /var/run/.network_oam_with_ipv6_addresses',
+      }
+      # EnvironmentFile for the systemd path (sysd-template): the env file is the
+      # only source of the instance parameters and must exist before sm is started.
+      file { '/etc/default/vip-services/oam-ipv6':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        before  => Exec['pmon-start-sm'],
+        content => "ip=${oam_ipv6_param_ip}\ncidr_netmask=${oam_ipv6_param_mask}\nnic=${oam_ip_interface}\narp_count=7\n",
       }
     }
     exec { 'pmon-stop-sm-api':
@@ -1456,11 +1510,11 @@ class platform::sm::update_oam_config::runtime {
     }
     # will write the config values to /var/lib/sm/sm.db
     -> exec { 'Configure OAM IPv4':
-      command => "sm-configure service_instance oam-ipv4 oam-ipv4 \"ip=${oam_ipv4_param_ip},cidr_netmask=${oam_ipv4_param_mask},nic=${oam_ip_interface},arp_count=7\"",
+      command => "sm-configure service_instance oam-ipv4 oam-ipv4 \"\"",
       onlyif  => 'test -f /var/run/.network_oam_with_ipv4_addresses'
     }
     -> exec { 'Configure OAM IPv6':
-      command => "sm-configure service_instance oam-ipv6 oam-ipv6 \"ip=${oam_ipv6_param_ip},cidr_netmask=${oam_ipv6_param_mask},nic=${oam_ip_interface},arp_count=7\"",
+      command => "sm-configure service_instance oam-ipv6 oam-ipv6 \"\"",
       onlyif  => 'test -f /var/run/.network_oam_with_ipv6_addresses'
     }
     -> exec { 'Configure OAM Interface':
