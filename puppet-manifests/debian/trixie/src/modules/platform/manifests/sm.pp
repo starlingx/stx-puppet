@@ -616,7 +616,22 @@ class platform::sm
       $pxeboot_ipv4_param_ip   = $platform::network::pxeboot::ipv4::params::controller_address
       $pxeboot_ipv4_param_mask = $platform::network::pxeboot::ipv4::params::subnet_prefixlen
       exec { 'Configure PXEBoot IPv4 service instance':
-          command => "sm-configure service_instance pxeboot-ipv4 pxeboot-ipv4 \"ip=${pxeboot_ipv4_param_ip},cidr_netmask=${pxeboot_ipv4_param_mask},nic=${pxeboot_ip_interface},arp_count=7,dc=yes\"",
+          command => "sm-configure service_instance pxeboot-ipv4 pxeboot-ipv4 \"\"",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): vip@pxeboot-ipv4.service
+      # imports /etc/default/vip-services/pxeboot-ipv4. This file is the only source
+      # of the instance parameters; the sm-configure service_instance line above
+      # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+      # the service.
+      # DC branch (duplex-direct or simplex): the 'dc' key MUST be carried, the
+      # helper's link_state_gate() consumes it to tolerate a DOWN direct-connect
+      # NIC (copy of the IPaddr2 if_down patch).
+      file { '/etc/default/vip-services/pxeboot-ipv4':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${pxeboot_ipv4_param_ip}\ncidr_netmask=${pxeboot_ipv4_param_mask}\nnic=${pxeboot_ip_interface}\narp_count=7\ndc=yes\n",
       }
     }
   } else {
@@ -624,7 +639,19 @@ class platform::sm
       $pxeboot_ipv4_param_ip   = $platform::network::pxeboot::ipv4::params::controller_address
       $pxeboot_ipv4_param_mask = $platform::network::pxeboot::ipv4::params::subnet_prefixlen
       exec { 'Configure PXEBoot IPv4 service instance':
-          command => "sm-configure service_instance pxeboot-ipv4 pxeboot-ipv4 \"ip=${pxeboot_ipv4_param_ip},cidr_netmask=${pxeboot_ipv4_param_mask},nic=${pxeboot_ip_interface},arp_count=7\"",
+          command => "sm-configure service_instance pxeboot-ipv4 pxeboot-ipv4 \"\"",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): vip@pxeboot-ipv4.service
+      # imports /etc/default/vip-services/pxeboot-ipv4. This file is the only source
+      # of the instance parameters; the sm-configure service_instance line above
+      # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+      # the service.
+      file { '/etc/default/vip-services/pxeboot-ipv4':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${pxeboot_ipv4_param_ip}\ncidr_netmask=${pxeboot_ipv4_param_mask}\nnic=${pxeboot_ip_interface}\narp_count=7\n",
       }
     }
   }
