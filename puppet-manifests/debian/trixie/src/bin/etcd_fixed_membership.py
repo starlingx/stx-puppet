@@ -43,6 +43,8 @@ CERT_FILE = "/etc/etcd/etcd-client.crt"
 KEY_FILE = "/etc/etcd/etcd-client.key"
 SERVER_CERT_FILE = "/etc/etcd/etcd-server.crt"
 SERVER_KEY_FILE = "/etc/etcd/etcd-server.key"
+# TRIES * (COMMAND_TIMEOUT + DIAL_TIMEOUT + 1 + SLEEP) must stay below
+# TimeoutStartSec in etcd-fixed.service.erb (currently 600s).
 TRIES = 30
 SLEEP = 2
 COMMAND_TIMEOUT = 10
