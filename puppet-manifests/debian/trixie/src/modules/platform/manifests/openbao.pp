@@ -281,16 +281,14 @@ class platform::openbao::certs::perms
   require ::platform::openbao::user
 
   file { "${cert_path}/openbao-cert.crt":
-    ensure => file,
-    owner  => 'openbao',
-    group  => 'openbao',
-    mode   => '0644',
+    owner => 'openbao',
+    group => 'openbao',
+    mode  => '0644',
   }
   file { "${cert_path}/openbao-cert.key":
-    ensure => file,
-    owner  => 'openbao',
-    group  => 'openbao',
-    mode   => '0600',
+    owner => 'openbao',
+    group => 'openbao',
+    mode  => '0600',
   }
 }
 
