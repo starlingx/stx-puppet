@@ -5,10 +5,25 @@ class platform::k8splatform::params (
   $etcd_quota_scale       = '',
   $containerd_shares      = 1024,
   $containerd_quota_scale = 75,
+  # containerd IOWeight, ranked below etcd (IOWeight=1000). v1: 200 or more
+  # saturates and ties with etcd. v2: scaled down, 800 gives 163 against 181.
+  $containerd_ioweight_v1 = 180,
+  $containerd_ioweight_v2 = 800,
   $kubelet_shares         = 1024,
   $kubelet_quota_scale    = 75,
 ) {
 
+  include ::platform::params
+
+  # systemd scales IOWeight before it reaches the cgroup, and the two
+  # hierarchies land on different ranges, so one value cannot rank the
+  # services under both. Select per hierarchy here rather than in the
+  # templates, so the drop-ins carry a plain number.
+  if str2bool($platform::params::cgroup_v2_enabled) {
+    $containerd_ioweight = $containerd_ioweight_v2
+  } else {
+    $containerd_ioweight = $containerd_ioweight_v1
+  }
 }
 
 class platform::k8splatform

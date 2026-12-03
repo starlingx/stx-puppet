@@ -5,6 +5,8 @@ Before=slices.target
 [Slice]
 MemoryAccounting=true
 CPUAccounting=true
+# io.stat for the subtree, independent of the IO properties of its units
+IOAccounting=true
 # CPUShares for v1
 CPUShares=<%= @k8splatform_cpushares %>
 # CPUWeight for v2

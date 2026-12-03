@@ -6,3 +6,7 @@ CPUShares=<%= scope['platform::k8splatform::params::containerd_shares'] %>
 CPUWeight=<%= 1 + ((scope['platform::k8splatform::params::containerd_shares'] - 2) * 9999) / 262142 %>
 CPUQuota=<%= Integer(scope['platform::k8splatform::params::containerd_quota_scale']) * Integer(scope['platform::params::platform_cpu_count']) %>%
 CPUQuotaPeriodSec=10ms
+
+# Rank below etcd on the root disk; honoured only by the bfq io-scheduler.
+# IOWeight, not an io priority, which every container started would inherit.
+IOWeight=<%= scope['platform::k8splatform::params::containerd_ioweight'] %>
