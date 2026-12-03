@@ -976,7 +976,7 @@ class platform::ptpinstance::dpll_pin_config (
     }
     -> exec { 'apply-dpll-pin-config':
       command   => "python /usr/share/puppet/modules/platform/files/change_network_card_pin_config.py --config ${config_file}",
-      logoutput => 'on_failure',
+      logoutput => true,
       timeout   => 30,
     }
     -> exec { 'cleanup-dpll-pin-config':
