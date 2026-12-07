@@ -37,6 +37,7 @@ endif
 	install -m 755 -D bin/dual-stack-multus.py $(BINDIR)/dual-stack-multus.py
 	install -m 755 -D bin/verify-systemd-running.sh $(BINDIR)/verify-systemd-running.sh
 	install -m 755 -D bin/parse_sriov.py $(BINDIR)/parse_sriov.py
+	install -m 755 -D bin/set_channels.sh $(BINDIR)/set_channels.sh
 	install -m 755 -D bin/ptp-instance-notify.sh $(BINDIR)/ptp-instance-notify.sh
 	install -m 755 -D bin/reconcile_oidc_role_bindings.py $(BINDIR)/reconcile_oidc_role_bindings.py
 	install -m 755 -D bin/configure_sriov_numvfs.py $(BINDIR)/configure_sriov_numvfs.py

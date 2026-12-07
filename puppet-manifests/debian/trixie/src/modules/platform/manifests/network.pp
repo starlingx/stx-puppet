@@ -987,7 +987,8 @@ define platform::network::interfaces::channels::channel_config (
 ) {
   if $channels {
     exec { "channels: ${title}":
-      command   => "/usr/sbin/ethtool -L ${title} combined ${channels}",
+      command   => "set_channels.sh ${title} ${channels}",
+      path      => ['/usr/local/bin', '/usr/sbin', '/usr/bin', '/bin'],
       onlyif    => "/usr/sbin/ethtool -l ${title}",
       logoutput => true,
     }
