@@ -4,7 +4,7 @@
 server <%= server %>
 <%- end -%>
 
-<%- if @system_mode != 'simplex' -%>
+<%- if @system_mode != 'simplex' && !@peer_server.to_s.empty? -%>
 # Use the other controller node for initial time synchronization in case
 # none of the external servers are available.
 server <%= @peer_server %>

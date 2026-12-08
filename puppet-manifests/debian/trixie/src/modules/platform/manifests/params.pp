@@ -41,6 +41,20 @@ class platform::params (
   $ipv4 = 4
   $ipv6 = 6
 
+  # Controllers outside the SM-managed pair (multiplex controller-2 and
+  # up) do not run SM, DRBD or the services replicated between the pair.
+  $sm_managed_controller = ($system_mode != 'multiplex' or
+                            $hostname == $controller_0_hostname or
+                            $hostname == $controller_1_hostname)
+  # sysinv sets the pair hostnames for every controller, from constants,
+  # whether or not that controller is in the inventory, so deleting
+  # controller-0 or controller-1 does not unset them. Other personalities
+  # are not given them, so only warn on a controller.
+  if $system_mode == 'multiplex' and $::personality == 'controller' and
+      ($controller_0_hostname == undef or $controller_1_hostname == undef) {
+    warning('multiplex: controller_0_hostname or controller_1_hostname is not set; this host is treated as outside the SM pair')
+  }
+
   $nfs_mount_options = "timeo=30,proto=${nfs_proto},vers=3,rsize=${nfs_rw_size},wsize=${nfs_rw_size}"
 
   $sysadmin_user_name = 'sysadmin'

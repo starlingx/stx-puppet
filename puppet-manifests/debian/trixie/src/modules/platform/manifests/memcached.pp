@@ -34,7 +34,8 @@ class platform::memcached::params(
         $listen = $controller_1_hostname
       }
       default: {
-        fail("Hostname must be either ${controller_0_hostname} or ${controller_1_hostname}")
+        # Multiplex: controller-2+ listen on their own hostname.
+        $listen = $facts['networking']['hostname']
       }
     }
   }

@@ -66,6 +66,10 @@ class platform::smapi::common
 }
 
 class platform::smapi {
+  include ::platform::params
+  unless $::platform::params::sm_managed_controller {
+    return()
+  }
   include ::platform::smapi::common
   include ::platform::smapi::haproxy
 }

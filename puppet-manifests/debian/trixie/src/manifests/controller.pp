@@ -25,36 +25,56 @@ include ::platform::config
 include ::platform::config::iscsi
 include ::platform::config::nvme
 include ::platform::sysctl::controller
+include ::platform::filesystem::opt_platform_local
 include ::platform::filesystem::controller
+
+# A non-SM controller has no DRBD mount over /opt/platform, so it gets a
+# local directory. The file resources under /opt/platform are already
+# ordered after it by autorequire, and nothing in
+# platform::filesystem::controller uses it; this ordering is a safeguard
+# that creates it early, for resources that write there without a File
+# dependency.
+Class['::platform::filesystem::opt_platform_local']
+-> Class['::platform::filesystem::controller']
 include ::platform::firewall::calico::controller
 include ::platform::dhclient
 include ::platform::partitions
 include ::platform::lvm::controller
 include ::platform::network
-include ::platform::drbd
+
+# DRBD and the services replicated between the SM-managed controller
+# pair only run on controller-0 and controller-1. In multiplex mode,
+# controller-2+ are kubernetes/haproxy peers without SM and must not
+# configure them. Declared here (before their consumers) so ordering
+# references guarded by defined() still bind on controller-0/1.
+if $::platform::params::sm_managed_controller {
+  include ::platform::drbd
+  include ::platform::ldap::server
+  include ::platform::amqp::rabbitmq
+  include ::platform::postgresql::server
+  include ::platform::dockerdistribution
+}
+
 include ::platform::exports
 include ::platform::dns
 include ::platform::password
-include ::platform::ldap::server
 include ::platform::ldap::client
 include ::platform::sssd
 include ::platform::customsh::config
 include ::platform::faillock::config
 include ::platform::users
 include ::platform::ntp::server
+include ::platform::ntp::client
 include ::platform::ptpinstance
 include ::platform::ptpinstance::nic_clock
 include ::platform::ptpinstance::gnss_monitor
 include ::platform::lldp
-include ::platform::amqp::rabbitmq
-include ::platform::postgresql::server
 include ::platform::haproxy::server
 include ::platform::grub
 include ::platform::k8splatform
 include ::platform::etcd
 include ::platform::openbao
 include ::platform::docker::controller
-include ::platform::dockerdistribution
 include ::platform::containerd::controller
 include ::platform::kubernetes::master
 include ::platform::kubernetes::gate

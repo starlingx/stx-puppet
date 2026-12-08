@@ -260,8 +260,20 @@ class platform::haproxy::server {
 
   $global_options = merge($base_options, $tls_options)
 
+  # haproxy terminates the floating addresses and runs as an SM service in the
+  # oam-services group. A controller outside the SM pair never holds a floating
+  # address and has no SM to start it, so the service must not run there. This
+  # is expressed through the module because the module owns Service[haproxy]:
+  # declaring that service anywhere else fails the catalog wherever both
+  # declarations land. 'stopped' also disables it, which is what is wanted.
+  $haproxy_service_ensure = $::platform::params::sm_managed_controller ? {
+    true    => 'running',
+    default => 'stopped',
+  }
+
   class { '::haproxy':
       global_options => $global_options,
+      service_ensure => $haproxy_service_ensure,
   }
 
   user { 'haproxy':
@@ -281,7 +293,15 @@ class platform::haproxy::k8s_client_certificate {
 
 
 class platform::haproxy::reload {
-  platform::sm::restart {'haproxy': }
+  include ::platform::params
+
+  # Only the SM pair has a Service Manager to ask, and haproxy is stopped
+  # outside it, so there is nothing to restart. Asking anyway would run
+  # sm-restart-safe against an SM that is not running and fail the whole
+  # runtime apply.
+  if $::platform::params::sm_managed_controller {
+    platform::sm::restart {'haproxy': }
+  }
 }
 
 

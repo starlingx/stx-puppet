@@ -125,7 +125,17 @@ class platform::sysinv
 
 class platform::sysinv::conductor {
 
-  Class['::platform::drbd::platform'] -> Class[$name]
+  include ::platform::params
+
+  # sysinv-conductor runs on the SM-managed controller pair only.
+  unless $::platform::params::sm_managed_controller {
+    return()
+  }
+
+  # drbd platform storage only exists on the SM-managed controllers
+  if defined(Class['::platform::drbd::platform']) {
+    Class['::platform::drbd::platform'] -> Class[$name]
+  }
 
   include ::sysinv::conductor
 }
