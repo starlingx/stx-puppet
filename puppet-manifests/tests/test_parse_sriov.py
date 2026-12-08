@@ -1383,6 +1383,14 @@ class TestAffinityHelpers(unittest.TestCase):
                 {'application_cpu_list': " '23,87' "}),
             '23,87')
 
+    def test_app_cpu_list_strips_embedded_double_quotes(self):
+        # sysinv writes the cpulist with embedded double quotes ('"23,87"')
+        # so it stays a string through a YAML rewrite during upgrade.
+        self.assertEqual(
+            parse_sriov._get_app_cpu_list(
+                {'application_cpu_list': '"23,87"'}),
+            '23,87')
+
     def test_app_cpu_list_missing_is_none(self):
         self.assertIsNone(parse_sriov._get_app_cpu_list({}))
 
@@ -1508,6 +1516,65 @@ class TestAffinityMocked(unittest.TestCase):
             results = parse_sriov.affine_pci_irqs('0000:07:00.0', '23,87')
         self.assertTrue(results[11].startswith('failed'))
 
+    def test_affine_pci_irqs_enospc_is_warning(self):
+        import errno
+        m = mock_open()
+        m().write.side_effect = OSError(errno.ENOSPC,
+                                        'No space left on device')
+        with patch(f'{PREFIX}.os.path.isdir', return_value=True), \
+             patch(f'{PREFIX}._collect_irqs', return_value={11}), \
+             patch(f'{PREFIX}.os.path.exists', return_value=True), \
+             patch(f'{PREFIX}.open', m, create=True):
+            results = parse_sriov.affine_pci_irqs('0000:07:00.0', '23,87')
+        self.assertTrue(results[11].startswith('warning'))
+
+    def test_affinity_error_status_warnings(self):
+        """Errors that only concern the individual IRQ are warnings."""
+        import errno
+        for err_no, text in [(errno.ENOSPC, 'no vectors available'),
+                             (errno.ENOENT, 'IRQ no longer exists'),
+                             (errno.EIO, 'IRQ not settable')]:
+            status = parse_sriov._affinity_error_status(
+                OSError(err_no, os.strerror(err_no)))
+            self.assertTrue(status.startswith('warning'), msg=status)
+            self.assertIn(text, status)
+
+    def test_affinity_error_status_failures(self):
+        """EINVAL (bad/offline cpulist) and errors without an errno fail."""
+        import errno
+        for err in [OSError(errno.EINVAL, os.strerror(errno.EINVAL)),
+                    OSError(errno.EPERM, os.strerror(errno.EPERM)),
+                    OSError('denied')]:
+            status = parse_sriov._affinity_error_status(err)
+            self.assertTrue(status.startswith('failed'), msg=status)
+
+    def test_affine_vf_irqs_eio_is_warning(self):
+        import errno
+        m = mock_open()
+        m().write.side_effect = OSError(errno.EIO, 'Input/output error')
+        with patch(f'{PREFIX}._driver_of_pci', return_value='iavf'), \
+             patch(f'{PREFIX}.os.path.isdir', return_value=True), \
+             patch(f'{PREFIX}._collect_irqs', return_value={21}), \
+             patch(f'{PREFIX}.os.path.exists', return_value=True), \
+             patch(f'{PREFIX}.open', m, create=True):
+            results = parse_sriov.affine_vf_irqs('0000:07:02.0', '23,87')
+        self.assertTrue(results[21].startswith('warning'))
+
+    def test_affine_vfs_einval_fails(self):
+        with patch(f'{PREFIX}.affine_vf_irqs',
+                   return_value={21: 'failed: [Errno 22] Invalid argument'}), \
+             MockHelper(stdout=''):
+            ok = parse_sriov.affine_vfs(
+                [{'vf_addr': '0000:07:02.0', 'cpu_list': '23,87'}])
+        self.assertFalse(ok)
+
+    def test_affine_pfs_enospc_does_not_fail(self):
+        with patch(f'{PREFIX}.affine_pci_irqs',
+                   return_value={11: 'warning: affinity not applied'}):
+            ok = parse_sriov.affine_pfs(
+                [{'pf_addr': '0000:07:00.0', 'cpu_list': '23,87'}])
+        self.assertTrue(ok)
+
     def test_affine_pci_irqs_raises_when_device_missing(self):
         with patch(f'{PREFIX}.os.path.isdir', return_value=False):
             with self.assertRaises(FileNotFoundError):
@@ -1617,6 +1684,95 @@ class TestAffineListFunctions(unittest.TestCase):
             ok = parse_sriov.affine_vfs(
                 [{'vf_addr': '0000:07:02.0', 'cpu_list': '23,87'}])
         self.assertFalse(ok)
+
+
+@requires_irq_affinity
+class TestKernelIrqAffinityFallback(unittest.TestCase):
+    """
+    Fallback to the kernel irqaffinity cpulist when the hieradata has no
+    'application_cpu_list' (e.g. first boot after an upgrade).
+    """
+
+    CMDLINE = ('BOOT_IMAGE=/vmlinuz root=/dev/mapper/cgts--vg-root--lv '
+               'kthread_cpus=0,64 irqaffinity=23,87 '
+               'isolcpus=nohz,domain,managed_irq_strict,1-22,24-63\n')
+
+    @staticmethod
+    def _kernel_irqaffinity(cmdline):
+        with patch(f'{PREFIX}.open', mock_open(read_data=cmdline),
+                   create=True):
+            return parse_sriov._get_kernel_irqaffinity()
+
+    def test_kernel_irqaffinity_parsed(self):
+        self.assertEqual(self._kernel_irqaffinity(self.CMDLINE), '23,87')
+
+    def test_kernel_irqaffinity_range(self):
+        self.assertEqual(
+            self._kernel_irqaffinity('quiet irqaffinity=2-15,34-47'),
+            '2-15,34-47')
+
+    def test_kernel_irqaffinity_absent(self):
+        self.assertIsNone(
+            self._kernel_irqaffinity('BOOT_IMAGE=/vmlinuz quiet\n'))
+
+    def test_kernel_irqaffinity_ignores_other_keys(self):
+        self.assertIsNone(
+            self._kernel_irqaffinity('foo_irqaffinity=1-3 quiet'))
+
+    def test_kernel_irqaffinity_read_error(self):
+        with patch(f'{PREFIX}.open', side_effect=OSError('denied'),
+                   create=True), \
+             MockHelper(stdout='') as mock_helper:
+            self.assertIsNone(parse_sriov._get_kernel_irqaffinity())
+        self.assertIn('WARNING', mock_helper.get_output_str())
+
+    def test_fill_only_missing_entries(self):
+        pfs = [{'pf_addr': '0000:07:00.0', 'cpu_list': None},
+               {'pf_addr': '0000:07:00.1', 'cpu_list': '5,6'}]
+        vfs = [{'vf_addr': '0000:07:02.0', 'cpu_list': None}]
+        with patch(f'{PREFIX}._get_kernel_irqaffinity',
+                   return_value='23,87'), \
+             MockHelper(stdout='') as mock_helper:
+            parse_sriov._fill_missing_cpu_lists(pfs, vfs)
+        self.assertEqual([p['cpu_list'] for p in pfs], ['23,87', '5,6'])
+        self.assertEqual(vfs[0]['cpu_list'], '23,87')
+        self.assertIn('irqaffinity=23,87', mock_helper.get_output_str())
+
+    def test_fill_does_not_read_cmdline_when_nothing_missing(self):
+        pfs = [{'pf_addr': '0000:07:00.0', 'cpu_list': '23,87'}]
+        with patch(f'{PREFIX}._get_kernel_irqaffinity') as mock_kernel:
+            parse_sriov._fill_missing_cpu_lists(pfs, [])
+        mock_kernel.assert_not_called()
+        self.assertEqual(pfs[0]['cpu_list'], '23,87')
+
+    def test_fill_leaves_entries_when_no_irqaffinity(self):
+        pfs = [{'pf_addr': '0000:07:00.0', 'cpu_list': None}]
+        with patch(f'{PREFIX}._get_kernel_irqaffinity', return_value=None):
+            parse_sriov._fill_missing_cpu_lists(pfs, [])
+        self.assertIsNone(pfs[0]['cpu_list'])
+
+    def test_apply_uses_irqaffinity_when_hieradata_has_no_cpu_list(self):
+        """
+        End to end through _apply_sriov_entries: PF and VF IRQs are
+        affined to the kernel irqaffinity CPUs.
+        """
+        sriov_configs = {'sriov0': {'addr': '0000:07:00.0',
+                                    'port_name': 'enp0s3'}}
+        vf_affinity_list = [{'vf_addr': '0000:07:02.0', 'cpu_list': None}]
+        with patch(f'{PREFIX}._get_kernel_irqaffinity',
+                   return_value='23,87'), \
+             patch(f'{PREFIX}.affine_pci_irqs',
+                   return_value={1: True}) as mock_pf, \
+             patch(f'{PREFIX}.affine_vf_irqs',
+                   return_value={2: True}) as mock_vf, \
+             MockHelper(stdout='') as mock_helper:
+            ok = parse_sriov._apply_sriov_entries(
+                sriov_configs, {}, [], [], vf_affinity_list)
+        self.assertTrue(ok)
+        mock_pf.assert_called_once_with('0000:07:00.0', '23,87')
+        mock_vf.assert_called_once_with('0000:07:02.0', '23,87')
+        self.assertNotIn('no application_cpu_list',
+                         mock_helper.get_output_str())
 
 
 if __name__ == '__main__':
