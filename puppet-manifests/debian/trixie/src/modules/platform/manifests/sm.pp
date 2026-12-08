@@ -1,6 +1,9 @@
 class platform::sm::params (
   $mgmt_ip_multicast = undef,
   $cluster_host_ip_multicast = undef,
+  # Set by sysinv while a system converted from duplex to multiplex still
+  # has its floating etcd member registered.
+  $etcd_floating_retirement_pending = false,
 ) { }
 
 # Controllers outside the SM-managed pair (multiplex controller-2 and
@@ -1012,6 +1015,11 @@ class platform::sm
   # The SM-managed floating DRBD etcd member is only used in duplex and
   # standard modes. It is not provisioned for:
   # - simplex: no floating member at all; etcd runs as etcd-fixed.service
+  # - multiplex: no floating member; every controller runs its own
+  #   etcd-fixed.service, matching the system_mode != 'multiplex' gates in
+  #   etcd.pp. Provisioning it here leaves controller-services permanently
+  #   failed, because the member is never registered with the cluster and etcd
+  #   aborts with "error validating peerURLs ... member count is unequal".
   # - post-transition: once the floating member has been removed
   # The else branch deprovisions (idempotent) to ensure SM state is clean.
   # During a USM upgrade, simplex keeps it until activate migrates the data.
@@ -1023,8 +1031,22 @@ class platform::sm
     -> exec { 'Provision drbd-etcd (service-group-member)':
       command => 'sm-provision service-group-member controller-services drbd-etcd',
     }
-    -> exec { 'Provision ETCD (service-group-member)':
+
+    if $system_mode == 'multiplex' and !$etcd_floating_retirement_pending {
+      # etcd-fs and drbd-etcd stay provisioned on multiplex; only the
+      # floating etcd service itself must not be. On a system converted
+      # from duplex it stays provisioned until sysinv has removed its
+      # floating etcd member, which happens once fixed-2 is a voter;
+      # sysinv then applies platform::sm::etcd_floating::retire::runtime.
+      Exec['Provision drbd-etcd (service-group-member)']
+      -> exec { 'Deprovision ETCD (service-group-member)':
+        command => 'sm-deprovision service-group-member controller-services etcd',
+      }
+    } else {
+      Exec['Provision drbd-etcd (service-group-member)']
+      -> exec { 'Provision ETCD (service-group-member)':
         command => 'sm-provision service-group-member controller-services etcd',
+      }
     }
   } else {
     exec { 'Deprovision ETCD (service-group-member)':
@@ -1870,6 +1892,19 @@ class platform::sm::rook::runtime {
       -> exec { 'Deprovision Rook Ceph DRBD in SM (service-group-member drbd-rook)':
         command => 'sm-deprovision service-group-member controller-services drbd-rook --apply',
       }
+    }
+  }
+}
+
+class platform::sm::etcd_floating::retire::runtime {
+  include ::platform::params
+
+  # Applied by sysinv once the floating etcd member has been removed from
+  # the cluster on a system converted from duplex to multiplex.
+  if $::platform::params::sm_managed_controller {
+    exec { 'Deprovision floating ETCD (service-group-member)':
+      command   => 'sm-deprovision service-group-member controller-services etcd',
+      logoutput => true,
     }
   }
 }

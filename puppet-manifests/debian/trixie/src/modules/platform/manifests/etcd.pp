@@ -366,6 +366,31 @@ class platform::etcd
       },
       require => File['/etc/systemd/system/etcd-fixed.service'],
     }
+  } elsif ! $::platform::params::sm_managed_controller {
+    # Multiplex controllers past the Service Manager pair run only a fixed
+    # member of their own (fixed-N). They have no DRBD, so there is no floating
+    # instance and no datadir::floating here. Membership still runs so the
+    # member registers itself with the existing cluster and its environment
+    # file is written; without it the node has no etcd-fixed unit at all.
+    include ::platform::etcd::datadir::fixed
+    include ::platform::etcd::setup
+    include ::platform::etcd::certificates
+    include ::platform::etcd::membership
+
+    Class['::platform::etcd::datadir::fixed']
+    -> Class['::platform::etcd::setup']
+    # platform::etcd::setup chains to Service['etcd'] unconditionally, so the
+    # floating service must be DECLARED here even though it never runs on these
+    # controllers - otherwise the catalog fails with "Could not find resource
+    # Service[etcd] for relationship". service_enabled => false leaves it
+    # stopped, which is what we want: no floating member past the SM pair.
+    -> class { '::platform::etcd::init':
+      service_enabled => false,
+    }
+    -> Class['::platform::etcd::certificates']
+    -> Class['::platform::etcd::membership']
+
+    # Service[etcd-fixed] is declared by ::platform::etcd::membership.
   } else {
     # Duplex/Std: floating etcd depends on DRBD, fixed does not.
     Class['::platform::drbd::etcd'] -> Class[$name]
@@ -580,11 +605,12 @@ EOF
     content => $bootstrap_etcd_fixed_content,
   }
 
-  # Configure the floating etcd (stopped at bootstrap, SM will manage it)
+  # Configure the floating etcd (stopped at bootstrap, SM will manage it).
+  # Multiplex has no floating member, so it is not started there either.
   Class['::platform::etcd::datadir::bootstrap']
   -> Class['::platform::etcd::setup']
   -> class { '::platform::etcd::init':
-    service_enabled => ($::platform::params::system_mode != 'simplex'),
+    service_enabled => !($::platform::params::system_mode in ['simplex', 'multiplex']),
     bootstrap_mode  => true,
   }
   # This must happen after setup (which installs the systemd unit).
@@ -638,11 +664,17 @@ class platform::etcd::membership::bootstrap
   $etcdctl_certs = '--cacert /etc/etcd/ca.crt --cert /etc/etcd/etcd-client.crt --key /etc/etcd/etcd-client.key'
   $etcdctl_base = "/usr/bin/etcdctl --endpoints ${fixed0_endpoint} ${etcdctl_certs}"
 
-  exec { 'etcdctl member add floating at bootstrap':
-    command     => "${etcdctl_base} member add ${floating_name} --learner --peer-urls=${floating_peer_url}",
-    environment => ['ETCDCTL_API=3'],
-    unless      => "${etcdctl_base} member list | /bin/grep -q '${floating_name}'",
-    require     => Exec['start etcd-fixed bootstrap seed'],
+  # There is no floating member on multiplex: every controller runs a fixed
+  # instance and the cluster is formed from those alone. Registering one here
+  # would add a member that nothing ever starts, leaving the cluster a member
+  # short of its configured size and the health alarm asserted.
+  if $::platform::params::system_mode != 'multiplex' {
+    exec { 'etcdctl member add floating at bootstrap':
+      command     => "${etcdctl_base} member add ${floating_name} --learner --peer-urls=${floating_peer_url}",
+      environment => ['ETCDCTL_API=3'],
+      unless      => "${etcdctl_base} member list | /bin/grep -q '${floating_name}'",
+      require     => Exec['start etcd-fixed bootstrap seed'],
+    }
   }
 }
 
@@ -673,16 +705,28 @@ class platform::etcd::membership
     $fixed1_endpoint = "https://${cluster_host_controller1_address}:${port}"
   }
 
-  if $::platform::params::hostname == 'controller-0' {
-    $local_fixed_name = "${fixed_name_prefix}-0"
-    $local_fixed_addr = $cluster_host_controller0_address
-    $etcdctl_endpoint = $fixed0_endpoint
-  } else {
-    $local_fixed_name = "${fixed_name_prefix}-1"
-    $local_fixed_addr = $cluster_host_controller1_address
-    # Controller-1 connects to fixed-0 (the seed) to add itself
-    $etcdctl_endpoint = $fixed0_endpoint
+  # The fixed member is named for the controller's unit number, so a
+  # multiplex controller-2 is fixed-2 rather than a second fixed-1. This class
+  # is reached only from the controller manifests, where the hostname is
+  # always controller-N, so a name that does not parse is a packaging error
+  # and is worth failing on rather than silently claiming another member's
+  # identity.
+  $controller_unit_number = regsubst($::platform::params::hostname,
+                                      '^controller-(\d+)$', '\1')
+  if $controller_unit_number == $::platform::params::hostname {
+    fail("Cannot derive an etcd member name from hostname \
+'${::platform::params::hostname}': expected controller-N.")
   }
+  $local_fixed_name = "${fixed_name_prefix}-${controller_unit_number}"
+  case $controller_unit_number {
+    '0':     { $local_fixed_addr = $cluster_host_controller0_address }
+    '1':     { $local_fixed_addr = $cluster_host_controller1_address }
+    default: {
+      $local_fixed_addr = $::platform::network::cluster_host::params::controller_unit_addresses[$controller_unit_number]
+    }
+  }
+  # Every controller adds itself through fixed-0, the seed.
+  $etcdctl_endpoint = $fixed0_endpoint
 
   # Issue this member's certificate locally if it does not already exist.
   #
@@ -728,6 +772,20 @@ set -e; \
     creates  => $member_cert,
     provider => shell,
     before   => File['/etc/default/etcd-fixed'],
+  }
+
+  # The address this member advertises must be THIS host's cluster-host unit
+  # address. controller_unit_addresses maps controller index -> unit address and
+  # is populated for every controller, including those past the Service Manager
+  # pair; fall back to the controller0/controller1 parameters so a two-controller
+  # system behaves exactly as before if the hash is not populated.
+  $unit_addresses = $::platform::network::cluster_host::params::controller_unit_addresses
+  $local_fixed_address = $unit_addresses[$controller_unit_number] ? {
+    undef   => $controller_unit_number ? {
+      '0'     => $cluster_host_controller0_address,
+      default => $cluster_host_controller1_address,
+    },
+    default => $unit_addresses[$controller_unit_number],
   }
 
   # Write the etcd-fixed env file (idempotent — uses the template).
@@ -793,8 +851,11 @@ set -e; \
 
   # After etcd-fixed is running with real IPs, add the floating member
   # to the cluster. This must happen before floating etcd starts.
-  # Only controller-0 needs to do this (controller-1 doesn't manage floating).
-  if $::platform::params::hostname == 'controller-0' and !str2bool($::usm_upgrade_in_progress) {
+  # Only controller-0 needs to do this (controller-1 doesn't manage floating),
+  # and multiplex has no floating member at all.
+  if $::platform::params::hostname == 'controller-0' and
+      $::platform::params::system_mode != 'multiplex' and
+      !str2bool($::usm_upgrade_in_progress) {
     exec { 'etcdctl member add floating':
       command     => "${etcdctl_local} member add ${floating_name} --learner --peer-urls=${floating_peer_url}",
       environment => ['ETCDCTL_API=3'],
@@ -827,10 +888,9 @@ class platform::etcd::certificates
 
   $script = '/usr/local/bin/etcd_duplex_migration.py'
 
-  # The script unions the unit addresses into the SAN set the certificate
-  # already carries and returns without reissuing when none are missing,
-  # comparing addresses canonically rather than as text. That decision has one
-  # owner, so this exec carries no unless of its own.
+  # The guard runs the same address discovery and canonical SAN
+  # comparison as the reissue, for the shared certificates and this host's
+  # member certificate, so it covers every controller's own address.
   $floating_option = $floating_address ? {
     undef   => '',
     ''      => '',
@@ -839,6 +899,7 @@ class platform::etcd::certificates
 
   exec { 'etcd reissue certificates with unit addresses':
     command   => "${script} --certificates${floating_option}",
+    unless    => "${script} --certificates --check${floating_option}",
     logoutput => true,
   }
 }
@@ -869,8 +930,13 @@ class platform::etcd::certs::runtime
   # Only this host's own address is passed; the script unions it with the
   # SANs the certificate already carries. Selected on hostname, as
   # platform::params carries no address for the catalog's own controller.
+  # Controllers past the Service Manager pair have no controllerN_address,
+  # so their own address comes from the unit address map.
   if $::platform::params::hostname == $::platform::params::controller_1_hostname {
     $this_addr = $::platform::network::cluster_host::params::controller1_address
+  } elsif !$::platform::params::sm_managed_controller {
+    $ctrl_index = regsubst($::platform::params::hostname, '^controller-', '')
+    $this_addr = $::platform::network::cluster_host::params::controller_unit_addresses[$ctrl_index]
   } else {
     $this_addr = $::platform::network::cluster_host::params::controller0_address
   }

@@ -52,6 +52,7 @@ CLIENT_PORT = "2379"
 PEER_PORT = "2380"
 USM_UPGRADE_IN_PROGRESS_FLAG = "/etc/platform/.usm_upgrade_in_progress"
 RESTORE_IN_PROGRESS_FLAG = "/etc/platform/.restore_in_progress"
+PLATFORM_CONF = "/etc/platform/platform.conf"
 
 
 def setup_logging():
@@ -255,6 +256,14 @@ def find_member(members, name, peer_url=None):
     return None
 
 
+def is_multiplex():
+    """Return True when platform.conf reports system_mode=multiplex."""
+    try:
+        return read_env(PLATFORM_CONF).get("system_mode") == "multiplex"
+    except OSError:
+        return False
+
+
 def add_member(name, peer_url, endpoint):
     """Add a new member to the cluster, as a learner. Idempotent.
 
@@ -272,8 +281,12 @@ def add_member(name, peer_url, endpoint):
     reverse.
     """
     args = ["member", "add", name, "--learner", "--peer-urls", peer_url]
+    # Multiplex has no floating member, so a joining voter that has not
+    # started yet costs the cluster its quorum. Join as a learner there;
+    # the sysinv membership audit promotes it once it has caught up.
     if not (os.path.exists(USM_UPGRADE_IN_PROGRESS_FLAG) or
-            os.path.exists(RESTORE_IN_PROGRESS_FLAG)):
+            os.path.exists(RESTORE_IN_PROGRESS_FLAG) or
+            is_multiplex()):
         args.remove("--learner")
     proc = run_etcdctl(args, endpoint=endpoint, check=False)
     if proc.returncode != 0:

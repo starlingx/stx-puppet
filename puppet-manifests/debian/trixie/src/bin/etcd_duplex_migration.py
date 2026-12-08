@@ -41,6 +41,7 @@ still runs at unlock, where it is idempotent and safe to repeat.
 import argparse
 import logging
 import os
+import re
 import time
 import shutil
 import socket
@@ -70,7 +71,13 @@ FLOATING_BASEDIR = "/opt/etcd"
 FIXED_ENV = "/etc/default/etcd-fixed"
 FLOATING_ENV = "/etc/default/etcd"
 HOSTS = "/etc/hosts"
-CONTROLLERS = ("controller-0", "controller-1")
+# The Service Manager pair is always required: before unlock the peer's address
+# may not be in the pools yet, and reissuing without it would drop it from the
+# SAN set. Any further controllers (multiplex controller-2+) are discovered from
+# /etc/hosts, which is the same source kube-cert-rotation.sh uses, so the SAN set
+# written here cannot disagree with the one written at renewal.
+REQUIRED_CONTROLLERS = ("controller-0", "controller-1")
+CONTROLLERS = REQUIRED_CONTROLLERS
 ETCDCTL_COMMAND_TIMEOUT = "5s"
 ETCDCTL_DIAL_TIMEOUT = "2s"
 
@@ -105,6 +112,28 @@ def unit_address(hostname):
     return None
 
 
+def discovered_controllers():
+    """Return every controller-N that has a cluster-host entry in /etc/hosts.
+
+    On multiplex a third (or later) controller must have its own unit address in
+    the certificate SANs or peer TLS is rejected and the member cannot join.
+    Discovering them here keeps the pair behaviour unchanged while covering any
+    additional controllers the system actually has.
+    """
+    found = set()
+    try:
+        with open(HOSTS) as handle:
+            for line in handle:
+                fields = line.split()
+                if len(fields) >= 2:
+                    match = re.match(r"^(controller-\d+)-cluster-host$", fields[1])
+                    if match:
+                        found.add(match.group(1))
+    except OSError:
+        return []
+    return sorted(found, key=lambda name: int(name.rsplit("-", 1)[1]))
+
+
 def handle_certificates(args):
     """Ensure the etcd certificates name the controller unit addresses.
 
@@ -115,9 +144,15 @@ def handle_certificates(args):
     the addresses are already present. Keeping one implementation avoids the
     two diverging on key handling or keyUsage depending on which ran last.
     """
-    addresses = [unit_address(name) for name in CONTROLLERS]
-    missing = [name for name, addr in zip(CONTROLLERS, addresses)
-               if addr is None]
+    names = list(REQUIRED_CONTROLLERS)
+    names += [name for name in discovered_controllers()
+              if name not in REQUIRED_CONTROLLERS]
+    resolved = [(name, unit_address(name)) for name in names]
+    # Only the SM pair is mandatory; an extra controller with no entry yet is
+    # simply not added rather than blocking the reissue for everyone.
+    missing = [name for name, addr in resolved
+               if addr is None and name in REQUIRED_CONTROLLERS]
+    addresses = [addr for _, addr in resolved if addr is not None]
     if missing:
         # The addresses are added to the pools between the mode change and
         # the unlock. Before that there is nothing to add to the shared SAN
@@ -143,9 +178,14 @@ def handle_certificates(args):
     # it, so the floating address has to be named too.
     if args.floating_address:
         cmd[1:1] = ["--floating-address", args.floating_address]
+    if getattr(args, "check", False):
+        cmd.insert(1, "--check")
     proc = run(cmd, check=False)
     if proc.stdout.strip():
         LOG.info("%s", proc.stdout.strip())
+    if getattr(args, "check", False):
+        # 0: the certificate names every address; 1: a reissue is due.
+        return 0 if proc.returncode == 0 else 1
     if proc.returncode != 0:
         LOG.error("%s failed: %s", ETCD_CERT_SANS, proc.stderr.strip())
         return 1
@@ -588,6 +628,9 @@ def main():
                        help="move the existing member's data off DRBD onto "
                             "local disk, for the upgrade from a release with "
                             "no fixed member")
+    parser.add_argument("--check", action="store_true",
+                        help="with --certificates: exit 1 if a reissue is "
+                             "needed, without changing anything")
     parser.add_argument("--floating-address",
                         help="cluster-host floating address")
     parser.add_argument("--to-name", default="fixed-0",
