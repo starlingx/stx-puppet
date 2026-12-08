@@ -147,7 +147,9 @@ class platform::fm::api
     content => template('platform/fm-api-stx-override.conf.erb'),
   }
 
-  if $service_enabled {
+  # The FM API is an SM-pair service. controller-2 and up on a multiplex
+  # system use it as clients through the floating address.
+  if $service_enabled and $::platform::params::sm_managed_controller {
     if ($platform::fm::service_create and
         $platform::params::init_keystone) {
       include ::fm::keystone::auth
@@ -162,6 +164,20 @@ class platform::fm::api
     }
 
     include ::platform::fm::haproxy
+  } elsif $service_enabled {
+    # The fm-rest-api package installs a pmon config, so pmon would start
+    # fm-api here. Take it out of pmon before stopping it.
+    exec { 'stop pmon monitoring of fm-api':
+      command => '/usr/local/sbin/pmon-stop fm-api',
+      onlyif  => '/usr/bin/test -f /etc/pmon.d/fm-api.conf',
+    }
+    -> file { '/etc/pmon.d/fm-api.conf':
+      ensure => absent,
+    }
+    -> service { 'fm-api':
+      ensure => 'stopped',
+      enable => mask,
+    }
   }
 }
 
