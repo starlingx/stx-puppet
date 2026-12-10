@@ -12,7 +12,10 @@ Environment=GOMAXPROCS=<%= @etcd_max_procs %>
 User=root
 NotifyAccess=all
 Type=notify
-TimeoutStartSec=300
+# Must exceed the worst-case --post-start health check in
+# etcd_fixed_membership.py: TRIES * (COMMAND_TIMEOUT + DIAL_TIMEOUT + 1 + SLEEP)
+# = 30 * (10 + 2 + 1 + 2) = 450s. Update this if those values change.
+TimeoutStartSec=600
 ExecStartPre=/usr/local/bin/etcd_fixed_membership.py --pre-start
 ExecStart=/usr/bin/etcd
 ExecStartPost=/usr/local/bin/etcd_fixed_membership.py --post-start
