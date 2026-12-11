@@ -132,6 +132,7 @@ class platform::etcd::setup {
   } else {
     $etcd_fixed_pmon_severity = 'major'
   }
+  $etcd_fixed_pmon_staged = '/etc/etcd/etcd-fixed-pmond.conf'
 
   file {'etcd_override_dir':
     ensure => directory,
@@ -163,12 +164,12 @@ class platform::etcd::setup {
     mode    => '0644',
     content => template('platform/etcd-fixed.service.erb'),
   }
-  # Install the process monitor (pmon) config for the fixed etcd member so
-  # pmon detects a crashed etcd-fixed process, recovers it via systemd, and
-  # raises an alarm. The floating (SM-managed) instance is monitored by
-  # Service Manager; the fixed per-controller instance is a plain systemd
-  # process, so it is monitored by pmon.
-  -> file { '/etc/pmon.d/etcd-fixed.conf':
+  # The process monitor (pmon) config for the fixed etcd member. It is staged
+  # under /etc/etcd and only placed in /etc/pmon.d while etcd-fixed is meant
+  # to run: pmon respawns every process it has a config for, and during a USM
+  # upgrade etcd-fixed stays stopped until activate. The activate and
+  # rollback steps that start or stop etcd-fixed register or unregister it.
+  -> file { $etcd_fixed_pmon_staged:
     ensure  => file,
     owner   => 'root',
     group   => 'root',
@@ -184,6 +185,23 @@ class platform::etcd::setup {
     logoutput => true,
   }
   -> Service['etcd']
+
+  # During a USM upgrade the pmon config is left unmanaged: the upgraded host
+  # does not carry one over, and activate registers it while the upgrade
+  # flag is still set. Removing it here would unregister a running etcd-fixed
+  # whenever the host is unlocked or rebooted between activate and deploy
+  # delete, and nothing would place it again until the next unlock.
+  if !str2bool($::usm_upgrade_in_progress) {
+    file { '/etc/pmon.d/etcd-fixed.conf':
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0644',
+      content => template('platform/etcd-fixed-pmond-conf.erb'),
+      require => File[$etcd_fixed_pmon_staged],
+      before  => Exec['systemd-reload-daemon'],
+    }
+  }
 }
 
 # -----------------------------------------------------------------------
@@ -896,6 +914,13 @@ class platform::etcd::fixed::runtime
     ensure => running,
     enable => true,
   }
+  # Register etcd-fixed with pmon now that it runs; platform::etcd::setup
+  # leaves it unregistered during a USM upgrade.
+  -> exec { 'register etcd-fixed with pmon':
+    command => '/bin/cp /etc/etcd/etcd-fixed-pmond.conf /etc/pmon.d/etcd-fixed.conf',
+    onlyif  => '/usr/bin/test -f /etc/etcd/etcd-fixed-pmond.conf',
+    unless  => '/usr/bin/test -f /etc/pmon.d/etcd-fixed.conf',
+  }
 }
 
 # platform::etcd::runtime
@@ -922,7 +947,33 @@ class platform::etcd::runtime {
 # -----------------------------------------------------------------------
 class platform::etcd::fixed::disable {
 
-  service { 'etcd-fixed':
+  # Unregister etcd-fixed from pmon before stopping it. pmon-stop alone only
+  # pauses monitoring: pmon restarts the process 30 minutes later.
+  exec { 'stop pmon monitoring of etcd-fixed':
+    command => '/usr/local/sbin/pmon-stop etcd-fixed',
+    onlyif  => '/usr/bin/test -f /etc/pmon.d/etcd-fixed.conf',
+  }
+  -> file { '/etc/pmon.d/etcd-fixed.conf':
+    ensure => absent,
+  }
+  # Puppet's service check skips a unit that is still starting (a pmon
+  # respawn or a systemd auto-restart), so stop it explicitly. systemctl stop
+  # cancels a pending start or restart, and an explicit stop does not trigger
+  # Restart=on-failure.
+  -> exec { 'force stop etcd-fixed':
+    command  => '/usr/bin/systemctl stop etcd-fixed.service',
+    onlyif   => '/usr/bin/systemctl cat etcd-fixed.service',
+    timeout  => 120,
+    provider => shell,
+  }
+  # A unit that was restarting is left in the failed state; clear it so the
+  # host does not report a failed unit after the rollback.
+  -> exec { 'reset failed state of etcd-fixed':
+    command  => '/usr/bin/systemctl reset-failed etcd-fixed.service',
+    onlyif   => '/usr/bin/systemctl is-failed etcd-fixed.service',
+    provider => shell,
+  }
+  -> service { 'etcd-fixed':
     ensure => 'stopped',
     enable => false,
   }
