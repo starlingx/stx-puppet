@@ -218,10 +218,6 @@ dcagent::debug: false
 dcdbsync::use_syslog: true
 dcdbsync::log_facility: 'local4'
 dcdbsync::debug: false
-# Dcdbsync instance for containerized openstack services
-dcdbsync::openstack_init::use_syslog: true
-dcdbsync::openstack_init::log_facility: 'local4'
-dcdbsync::openstack_init::debug: false
 
 # FM
 fm::use_syslog: true

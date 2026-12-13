@@ -643,9 +643,6 @@ class platform::sm
       -> exec { 'Configure OpenStack - DCDBsync-API':
         command => "sm-configure service_instance dcdbsync-api dcdbsync-api \"\"",
       }
-      -> exec { 'Configure OpenStack - DCDBsync-openstack-API':
-        command => "sm-configure service_instance dcdbsync-openstack-api dcdbsync-openstack-api \"config=/etc/dcdbsync/dcdbsync_openstack.conf\"",
-      }
       -> exec { 'Configure OpenStack - DCAgent-API':
         command => "sm-configure service_instance dcagent-api dcagent-api \"\"",
       }
@@ -1289,9 +1286,6 @@ class platform::sm
     -> exec { 'Configure OpenStack - DCDBsync-API':
       command => "sm-configure service_instance dcdbsync-api dcdbsync-api \"\"",
     }
-    -> exec { 'Configure OpenStack - DCDBsync-openstack-API':
-      command => "sm-configure service_instance dcdbsync-openstack-api dcdbsync-openstack-api \"config=/etc/dcdbsync/dcdbsync_openstack.conf\"",
-    }
     -> exec { 'Configure ISO image FileSystem':
       command => "sm-configure service_instance dc-iso-fs dc-iso-fs \"device=${iso_fs_source_dir},directory=${iso_fs_target_dir},options=bind,noatime,nodiratime,fstype=ext4,check_level=20\"",
     }
@@ -1678,24 +1672,9 @@ class platform::sm::stx_openstack::runtime {
             command => 'sm-provision service-group-member cloud-services dbmon --apply'
         }
     }
-    # Configure openstack dcdbsync for systemcontroller and subcloud
-    if ($platform::params::distributed_cloud_role =='systemcontroller') or
-      ($platform::params::distributed_cloud_role =='subcloud') {
-        exec { 'provision distributed-cloud service group member':
-          command => 'sm-provision service-group-member distributed-cloud-services dcdbsync-openstack-api --apply'
-        }
-    }
   } else {
     exec { 'deprovision service group member':
         command => 'sm-deprovision service-group-member cloud-services dbmon --apply'
-    }
-    exec { 'deprovision distributed-cloud service group member':
-        command => 'sm-deprovision service-group-member distributed-cloud-services dcdbsync-openstack-api --apply'
-    }
-    -> exec { 'stop distributed-cloud service group member':
-      environment => ['OCF_FUNCTIONS_DIR=/usr/lib/ocf/lib/heartbeat/',
-        'OCF_RESKEY_pid=/var/run/resource-agents/dcdbsync-openstack-api.pid'],
-      command     => '/usr/lib/ocf/resource.d/openstack/dcdbsync-api stop',
     }
   }
 
