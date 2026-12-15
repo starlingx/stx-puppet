@@ -3,6 +3,7 @@ class openstack::barbican::params (
   $region_name = undef,
   $service_name = 'barbican-api',
   $service_create = false,
+  $simple_crypto_kek = undef,
 ) { }
 
 class openstack::barbican
@@ -21,6 +22,24 @@ class openstack::barbican
 
   barbican_config {
       'service_credentials/interface': value => 'internalURL'
+  }
+
+  # SimpleCrypto key-encryption keys. barbican wraps each new project KEK
+  # with the first value and decrypts with a MultiFernet over all of them,
+  # so the generated per-system key goes first. The upstream placeholder
+  # stays second, so project KEKs wrapped with it before the generated
+  # key existed can still be read. It can be dropped once
+  # "barbican-manage simple_crypto rewrap_pkek" has re-wrapped them.
+  # Without a generated key the placeholder alone is written, which is
+  # the value barbican used by default before 23.0.0.
+  $placeholder_kek = 'dGhpcnR5X3R3b19ieXRlX2tleWJsYWhibGFoYmxhaGg='
+  if $simple_crypto_kek {
+    $simple_crypto_keks = [$simple_crypto_kek, $placeholder_kek]
+  } else {
+    $simple_crypto_keks = [$placeholder_kek]
+  }
+  barbican_config {
+    'simple_crypto_plugin/kek': value => $simple_crypto_keks, secret => true;
   }
 
   file { '/var/run/barbican':
