@@ -8,6 +8,10 @@ EnvironmentFile=-/etc/default/etcd
 User=root
 NotifyAccess=none
 Type=simple
+# The sysv generator sets RemainAfterExit=yes. Reset it, otherwise an
+# etcd killed outside systemd leaves the unit "active (exited)" and
+# SM's next start is a no-op.
+RemainAfterExit=no
 ExecStart=
 ExecStart=-/bin/bash -c "GOMAXPROCS=<%= @etcd_max_procs %> /usr/bin/etcd"
 ExecStartPost=/bin/bash -c 'echo $MAINPID >/var/run/etcd.pid'
