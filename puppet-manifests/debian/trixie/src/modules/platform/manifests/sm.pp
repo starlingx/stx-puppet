@@ -334,14 +334,44 @@ class platform::sm
       $mgmt_ipv4_param_ip   = $platform::network::mgmt::ipv4::params::controller_address
       $mgmt_ipv4_param_mask = $platform::network::mgmt::ipv4::params::subnet_prefixlen
       exec { 'Configure Management IPv4 service instance':
-        command => "sm-configure service_instance management-ipv4 management-ipv4 \"ip=${mgmt_ipv4_param_ip},cidr_netmask=${mgmt_ipv4_param_mask},nic=${mgmt_ip_interface},arp_count=7,dc=yes\"",
+        command => "sm-configure service_instance management-ipv4 management-ipv4 \"\"",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): vip@management-ipv4.service
+      # imports /etc/default/vip-services/management-ipv4. This file is the only source
+      # of the instance parameters; the sm-configure service_instance line above
+      # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+      # the service.
+      # DC branch (duplex-direct or simplex): the 'dc' key MUST be carried, the
+      # helper's link_state_gate() consumes it to tolerate a DOWN direct-connect
+      # NIC (copy of the IPaddr2 if_down patch).
+      file { '/etc/default/vip-services/management-ipv4':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${mgmt_ipv4_param_ip}\ncidr_netmask=${mgmt_ipv4_param_mask}\nnic=${mgmt_ip_interface}\narp_count=7\ndc=yes\n",
       }
     }
     if $platform::network::mgmt::ipv6::params::subnet_version == $platform::params::ipv6 {
       $mgmt_ipv6_param_ip   = $platform::network::mgmt::ipv6::params::controller_address
       $mgmt_ipv6_param_mask = $platform::network::mgmt::ipv6::params::subnet_prefixlen
       exec { 'Configure Management IPv6 service instance':
-        command => "sm-configure service_instance management-ipv6 management-ipv6 \"ip=${mgmt_ipv6_param_ip},cidr_netmask=${mgmt_ipv6_param_mask},nic=${mgmt_ip_interface},arp_count=7,dc=yes\"",
+        command => "sm-configure service_instance management-ipv6 management-ipv6 \"\"",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): vip@management-ipv6.service
+      # imports /etc/default/vip-services/management-ipv6. This file is the only source
+      # of the instance parameters; the sm-configure service_instance line above
+      # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+      # the service.
+      # DC branch (duplex-direct or simplex): the 'dc' key MUST be carried, the
+      # helper's link_state_gate() consumes it to tolerate a DOWN direct-connect
+      # NIC (copy of the IPaddr2 if_down patch).
+      file { '/etc/default/vip-services/management-ipv6':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${mgmt_ipv6_param_ip}\ncidr_netmask=${mgmt_ipv6_param_mask}\nnic=${mgmt_ip_interface}\narp_count=7\ndc=yes\n",
       }
     }
   } else {
@@ -349,14 +379,42 @@ class platform::sm
       $mgmt_ipv4_param_ip   = $platform::network::mgmt::ipv4::params::controller_address
       $mgmt_ipv4_param_mask = $platform::network::mgmt::ipv4::params::subnet_prefixlen
       exec { 'Configure Management IPv4 service instance':
-        command => "sm-configure service_instance management-ipv4 management-ipv4 \"ip=${mgmt_ipv4_param_ip},cidr_netmask=${mgmt_ipv4_param_mask},nic=${mgmt_ip_interface},arp_count=7,preferred_lft=forever\"",
+        command => "sm-configure service_instance management-ipv4 management-ipv4 \"\"",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): vip@management-ipv4.service
+      # imports /etc/default/vip-services/management-ipv4. This file is the only source
+      # of the instance parameters; the sm-configure service_instance line above
+      # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+      # the service.
+      # preferred_lft=forever is a no-op for IPv4 (the helper emits it only for
+      # inet6); it is kept to match the parameters the OCF agent was given.
+      file { '/etc/default/vip-services/management-ipv4':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${mgmt_ipv4_param_ip}\ncidr_netmask=${mgmt_ipv4_param_mask}\nnic=${mgmt_ip_interface}\narp_count=7\npreferred_lft=forever\n",
       }
     }
     if $platform::network::mgmt::ipv6::params::subnet_version == $platform::params::ipv6 {
       $mgmt_ipv6_param_ip   = $platform::network::mgmt::ipv6::params::controller_address
       $mgmt_ipv6_param_mask = $platform::network::mgmt::ipv6::params::subnet_prefixlen
       exec { 'Configure Management IPv6 service instance':
-        command => "sm-configure service_instance management-ipv6 management-ipv6 \"ip=${mgmt_ipv6_param_ip},cidr_netmask=${mgmt_ipv6_param_mask},nic=${mgmt_ip_interface},arp_count=7,preferred_lft=0\"",
+        command => "sm-configure service_instance management-ipv6 management-ipv6 \"\"",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): vip@management-ipv6.service
+      # imports /etc/default/vip-services/management-ipv6. This file is the only source
+      # of the instance parameters; the sm-configure service_instance line above
+      # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+      # the service.
+      # preferred_lft=0 IS carried: the helper emits it for inet6 so the address
+      # is added deprecated, as the OCF agent did.
+      file { '/etc/default/vip-services/management-ipv6':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${mgmt_ipv6_param_ip}\ncidr_netmask=${mgmt_ipv6_param_mask}\nnic=${mgmt_ip_interface}\narp_count=7\npreferred_lft=0\n",
       }
     }
   }
@@ -368,6 +426,11 @@ class platform::sm
       exec { 'Deprovision management-ipv4 service group member':
         command => 'sm-deprovision service-group-member controller-services management-ipv4',
       }
+      # remove the env file on deprovision (/etc/default/vip-services
+      # is persistent, so a stale file would linger across reboots).
+      file { '/etc/default/vip-services/management-ipv4':
+        ensure => absent,
+      }
   }
   if $platform::network::mgmt::ipv6::params::subnet_version == $platform::params::ipv6 {
     exec { 'Provision management-ipv6 service group member':
@@ -376,6 +439,11 @@ class platform::sm
   } elsif $platform::network::mgmt::ipv6::params::subnet_version == undef {
       exec { 'Deprovision management-ipv6 service group member':
         command => 'sm-deprovision service-group-member controller-services management-ipv6',
+      }
+      # remove the env file on deprovision (/etc/default/vip-services
+      # is persistent, so a stale file would linger across reboots).
+      file { '/etc/default/vip-services/management-ipv6':
+        ensure => absent,
       }
   }
 
