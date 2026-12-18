@@ -478,7 +478,22 @@ class platform::sm
       $cluster_host_ipv4_param_mask = $platform::network::cluster_host::ipv4::params::subnet_prefixlen
       exec { 'Configure Cluster Host IPv4 service instance':
         command =>
-            "sm-configure service_instance cluster-host-ipv4 cluster-host-ipv4 \"ip=${cluster_host_ipv4_param_ip},cidr_netmask=${cluster_host_ipv4_param_mask},nic=${cluster_host_ip_interface},arp_count=7,dc=yes\"",
+            "sm-configure service_instance cluster-host-ipv4 cluster-host-ipv4 \"\"",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): vip@cluster-host-ipv4.service
+      # imports /etc/default/vip-services/cluster-host-ipv4. This file is the only source
+      # of the instance parameters; the sm-configure service_instance line above
+      # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+      # the service.
+      # DC branch (duplex-direct or simplex): the 'dc' key MUST be carried, the
+      # helper's link_state_gate() consumes it to tolerate a DOWN direct-connect
+      # NIC (copy of the IPaddr2 if_down patch).
+      file { '/etc/default/vip-services/cluster-host-ipv4':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${cluster_host_ipv4_param_ip}\ncidr_netmask=${cluster_host_ipv4_param_mask}\nnic=${cluster_host_ip_interface}\narp_count=7\ndc=yes\n",
       }
     }
 
@@ -487,7 +502,22 @@ class platform::sm
       $cluster_host_ipv6_param_mask = $platform::network::cluster_host::ipv6::params::subnet_prefixlen
       exec { 'Configure Cluster Host IPv6 service instance':
         command =>
-            "sm-configure service_instance cluster-host-ipv6 cluster-host-ipv6 \"ip=${cluster_host_ipv6_param_ip},cidr_netmask=${cluster_host_ipv6_param_mask},nic=${cluster_host_ip_interface},arp_count=7,dc=yes\"",
+            "sm-configure service_instance cluster-host-ipv6 cluster-host-ipv6 \"\"",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): vip@cluster-host-ipv6.service
+      # imports /etc/default/vip-services/cluster-host-ipv6. This file is the only source
+      # of the instance parameters; the sm-configure service_instance line above
+      # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+      # the service.
+      # DC branch (duplex-direct or simplex): the 'dc' key MUST be carried, the
+      # helper's link_state_gate() consumes it to tolerate a DOWN direct-connect
+      # NIC (copy of the IPaddr2 if_down patch).
+      file { '/etc/default/vip-services/cluster-host-ipv6':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${cluster_host_ipv6_param_ip}\ncidr_netmask=${cluster_host_ipv6_param_mask}\nnic=${cluster_host_ip_interface}\narp_count=7\ndc=yes\n",
       }
     }
   } else {
@@ -497,7 +527,21 @@ class platform::sm
       $cluster_host_ipv4_param_mask = $platform::network::cluster_host::ipv4::params::subnet_prefixlen
       exec { 'Configure Cluster Host IPv4 service instance':
         command =>
-            "sm-configure service_instance cluster-host-ipv4 cluster-host-ipv4 \"ip=${cluster_host_ipv4_param_ip},cidr_netmask=${cluster_host_ipv4_param_mask},nic=${cluster_host_ip_interface},arp_count=7,preferred_lft=forever\"",
+            "sm-configure service_instance cluster-host-ipv4 cluster-host-ipv4 \"\"",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): vip@cluster-host-ipv4.service
+      # imports /etc/default/vip-services/cluster-host-ipv4. This file is the only source
+      # of the instance parameters; the sm-configure service_instance line above
+      # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+      # the service.
+      # preferred_lft=forever is a no-op for IPv4 (the helper emits it only for
+      # inet6); it is kept to match the parameters the OCF agent was given.
+      file { '/etc/default/vip-services/cluster-host-ipv4':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${cluster_host_ipv4_param_ip}\ncidr_netmask=${cluster_host_ipv4_param_mask}\nnic=${cluster_host_ip_interface}\narp_count=7\npreferred_lft=forever\n",
       }
     }
 
@@ -506,7 +550,21 @@ class platform::sm
       $cluster_host_ipv6_param_mask = $platform::network::cluster_host::ipv6::params::subnet_prefixlen
       exec { 'Configure Cluster Host IPv6 service instance':
         command =>
-            "sm-configure service_instance cluster-host-ipv6 cluster-host-ipv6 \"ip=${cluster_host_ipv6_param_ip},cidr_netmask=${cluster_host_ipv6_param_mask},nic=${cluster_host_ip_interface},arp_count=7,preferred_lft=0\"",
+            "sm-configure service_instance cluster-host-ipv6 cluster-host-ipv6 \"\"",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): vip@cluster-host-ipv6.service
+      # imports /etc/default/vip-services/cluster-host-ipv6. This file is the only source
+      # of the instance parameters; the sm-configure service_instance line above
+      # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+      # the service.
+      # preferred_lft=0 IS carried: the helper emits it for inet6 so the address
+      # is added deprecated, as the OCF agent did.
+      file { '/etc/default/vip-services/cluster-host-ipv6':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${cluster_host_ipv6_param_ip}\ncidr_netmask=${cluster_host_ipv6_param_mask}\nnic=${cluster_host_ip_interface}\narp_count=7\npreferred_lft=0\n",
       }
     }
   }
@@ -521,6 +579,11 @@ class platform::sm
       exec { 'Deprovision cluster-host-ipv4 service group member':
         command => 'sm-deprovision service-group-member controller-services cluster-host-ipv4',
       }
+      # remove the env file on deprovision (/etc/default/vip-services
+      # is persistent, so a stale file would linger across reboots).
+      file { '/etc/default/vip-services/cluster-host-ipv4':
+        ensure => absent,
+      }
   }
   if $platform::network::cluster_host::ipv6::params::subnet_version == $platform::params::ipv6 {
     exec { 'Provision cluster-host-ipv6 service group member':
@@ -529,6 +592,11 @@ class platform::sm
   } elsif $platform::network::cluster_host::ipv6::params::subnet_version == undef {
       exec { 'Deprovision cluster-host-ipv6 service group member':
         command => 'sm-deprovision service-group-member controller-services cluster-host-ipv6',
+      }
+      # remove the env file on deprovision (/etc/default/vip-services
+      # is persistent, so a stale file would linger across reboots).
+      file { '/etc/default/vip-services/cluster-host-ipv6':
+        ensure => absent,
       }
   }
 
@@ -1674,7 +1742,17 @@ class platform::sm::cluster_host::add_ip_config::ipv4::runtime {
       $ip        = $platform::network::cluster_host::ipv4::params::controller_address
       $mask      = $platform::network::cluster_host::ipv4::params::subnet_prefixlen
       exec { 'Reconfigure Cluster-Host IPv4 service_instance':
-        command => "sm-configure service_instance cluster-host-ipv4 cluster_host-ipv4 \"ip=${ip},cidr_netmask=${mask},nic=${interface},arp_count=7\" --apply",
+        command => "sm-configure service_instance cluster-host-ipv4 cluster_host-ipv4 \"\" --apply",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): the env file is the
+      # only source of the instance parameters, so it must exist before SM manages
+      # and starts vip@cluster-host-ipv4.service.
+      -> file { '/etc/default/vip-services/cluster-host-ipv4':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${ip}\ncidr_netmask=${mask}\nnic=${interface}\narp_count=7\n",
       }
       -> exec { 'Manage cluster_host-ipv4 service':
           command => 'sm-manage service cluster-host-ipv4'
@@ -1698,6 +1776,10 @@ class platform::sm::cluster_host::remove_ip_config::ipv4::runtime {
       command => 'sm-deprovision service-group-member controller-services cluster-host-ipv4 --apply',
       onlyif  => 'sm-dump | grep cluster-host-ipv4',
     }
+    # the env file is persistent; remove it so a stale file does not linger
+    -> file { '/etc/default/vip-services/cluster-host-ipv4':
+      ensure => absent,
+    }
   }
   # lint:endignore:140chars
 }
@@ -1712,7 +1794,17 @@ class platform::sm::cluster_host::add_ip_config::ipv6::runtime {
       $ip        = $platform::network::cluster_host::ipv6::params::controller_address
       $mask      = $platform::network::cluster_host::ipv6::params::subnet_prefixlen
       exec { 'Reconfigure Cluster-Host IPv6 service_instance':
-        command => "sm-configure service_instance cluster-host-ipv6 cluster_host-ipv6 \"ip=${ip},cidr_netmask=${mask},nic=${interface},arp_count=7\" --apply",
+        command => "sm-configure service_instance cluster-host-ipv6 cluster_host-ipv6 \"\" --apply",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): the env file is the
+      # only source of the instance parameters, so it must exist before SM manages
+      # and starts vip@cluster-host-ipv6.service.
+      -> file { '/etc/default/vip-services/cluster-host-ipv6':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${ip}\ncidr_netmask=${mask}\nnic=${interface}\narp_count=7\n",
       }
       -> exec { 'Manage cluster_host-ipv6 service':
           command => 'sm-manage service cluster-host-ipv6'
@@ -1738,6 +1830,10 @@ class platform::sm::cluster_host::remove_ip_config::ipv6::runtime {
     -> exec { 'Deprovision cluster-host-ipv6 service':
       command => 'sm-deprovision service-group-member controller-services cluster-host-ipv6 --apply',
       onlyif  => 'sm-dump | grep cluster-host-ipv6',
+    }
+    # the env file is persistent; remove it so a stale file does not linger
+    -> file { '/etc/default/vip-services/cluster-host-ipv6':
+      ensure => absent,
     }
   }
   # lint:endignore:140chars
