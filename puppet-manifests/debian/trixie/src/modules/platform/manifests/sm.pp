@@ -701,11 +701,28 @@ class platform::sm
         command => 'sm-provision service-group-member controller-services admin-ipv4',
       }
       -> exec { 'Configure Admin IPv4':
-        command => "sm-configure service_instance admin-ipv4 admin-ipv4 \"ip=${admin_ipv4_param_ip},cidr_netmask=${admin_ipv4_param_mask},nic=${admin_ip_interface},arp_count=7\"",
+        command => "sm-configure service_instance admin-ipv4 admin-ipv4 \"\"",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): vip@admin-ipv4.service
+      # imports /etc/default/vip-services/admin-ipv4. This file is the only source
+      # of the instance parameters; the sm-configure service_instance line above
+      # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+      # the service.
+      file { '/etc/default/vip-services/admin-ipv4':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${admin_ipv4_param_ip}\ncidr_netmask=${admin_ipv4_param_mask}\nnic=${admin_ip_interface}\narp_count=7\n",
       }
     } elsif $platform::network::admin::ipv4::params::subnet_version == undef {
       exec { 'Deprovision unused admin-ipv4 service group member':
         command => 'sm-deprovision service-group-member controller-services admin-ipv4',
+      }
+      # remove the env file on deprovision (/etc/default/vip-services is
+      # persistent, so a stale file would linger across reboots).
+      file { '/etc/default/vip-services/admin-ipv4':
+        ensure => absent,
       }
     }
     if $platform::network::admin::ipv6::params::subnet_version == $platform::params::ipv6 {
@@ -715,11 +732,28 @@ class platform::sm
         command => 'sm-provision service-group-member controller-services admin-ipv6',
       }
       -> exec { 'Configure Admin IPv6 service instance':
-        command => "sm-configure service_instance admin-ipv6 admin-ipv6 \"ip=${admin_ipv6_param_ip},cidr_netmask=${admin_ipv6_param_mask},nic=${admin_ip_interface},arp_count=7\"",
+        command => "sm-configure service_instance admin-ipv6 admin-ipv6 \"\"",
+      }
+      # EnvironmentFile for the systemd path (sysd-template): vip@admin-ipv6.service
+      # imports /etc/default/vip-services/admin-ipv6. This file is the only source
+      # of the instance parameters; the sm-configure service_instance line above
+      # passes none and only creates the SERVICE_INSTANCES row SM needs to load
+      # the service.
+      file { '/etc/default/vip-services/admin-ipv6':
+        ensure  => file,
+        owner   => 'root',
+        group   => 'root',
+        mode    => '0640',
+        content => "ip=${admin_ipv6_param_ip}\ncidr_netmask=${admin_ipv6_param_mask}\nnic=${admin_ip_interface}\narp_count=7\n",
       }
     } elsif $platform::network::admin::ipv6::params::subnet_version == undef {
       exec { 'Deprovision unused admin-ipv6 service group member':
         command => 'sm-deprovision service-group-member controller-services admin-ipv6',
+      }
+      # remove the env file on deprovision (/etc/default/vip-services is
+      # persistent, so a stale file would linger across reboots).
+      file { '/etc/default/vip-services/admin-ipv6':
+        ensure => absent,
       }
     }
   }
@@ -1737,14 +1771,34 @@ class platform::sm::update_admin_config::runtime {
     $admin_ipv4_param_ip   = $platform::network::admin::ipv4::params::controller_address
     $admin_ipv4_param_mask = $platform::network::admin::ipv4::params::subnet_prefixlen
     exec { 'Reconfigure Admin IPv4':
-      command => "sm-configure service_instance admin-ipv4 admin-ipv4 \"ip=${admin_ipv4_param_ip},cidr_netmask=${admin_ipv4_param_mask},nic=${admin_ip_interface},arp_count=7\" --apply",
+      command => "sm-configure service_instance admin-ipv4 admin-ipv4 \"\" --apply",
+    }
+    # EnvironmentFile for vip@admin-ipv4.service: the only source of the
+    # instance parameters, so keep it in step with this runtime change.
+    # The sm-configure line above passes no parameters.
+    file { '/etc/default/vip-services/admin-ipv4':
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0640',
+      content => "ip=${admin_ipv4_param_ip}\ncidr_netmask=${admin_ipv4_param_mask}\nnic=${admin_ip_interface}\narp_count=7\n",
     }
   }
   if $platform::network::admin::ipv6::params::subnet_version == $platform::params::ipv6 {
     $admin_ipv6_param_ip   = $platform::network::admin::ipv6::params::controller_address
     $admin_ipv6_param_mask = $platform::network::admin::ipv6::params::subnet_prefixlen
     exec { 'Reconfigure Admin IPv6':
-      command => "sm-configure service_instance admin-ipv6 admin-ipv6 \"ip=${admin_ipv6_param_ip},cidr_netmask=${admin_ipv6_param_mask},nic=${admin_ip_interface},arp_count=7\" --apply",
+      command => "sm-configure service_instance admin-ipv6 admin-ipv6 \"\" --apply",
+    }
+    # EnvironmentFile for vip@admin-ipv6.service: the only source of the
+    # instance parameters, so keep it in step with this runtime change.
+    # The sm-configure line above passes no parameters.
+    file { '/etc/default/vip-services/admin-ipv6':
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0640',
+      content => "ip=${admin_ipv6_param_ip}\ncidr_netmask=${admin_ipv6_param_mask}\nnic=${admin_ip_interface}\narp_count=7\n",
     }
   }
   exec { 'Configure Admin Interface':
