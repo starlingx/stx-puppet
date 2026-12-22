@@ -800,3 +800,31 @@ class platform::filesystem::kdump {
     }
   }
 }
+
+# On a multiplex system the controllers outside the SM-managed pair take no
+# part in DRBD, so nothing ever mounts /opt/platform on them and the path
+# resolves through the image symlink into read-only /usr. Every manifest that
+# creates content there then fails with EROFS. Give those hosts a real local
+# directory instead: they do not share the pair's replicated state, they only
+# need somewhere writable of their own.
+class platform::filesystem::opt_platform_local {
+
+  include ::platform::params
+
+  # Controllers past the SM pair only. Worker nodes never reach this class
+  # (they mount the active controller's /opt/platform instead), and the
+  # personality check keeps it that way if the class is included elsewhere.
+  if $::personality == 'controller' and ! $::platform::params::sm_managed_controller {
+    exec { 'replace read-only /opt/platform symlink':
+      command  => 'rm -f /var/rootdirs/opt/platform && mkdir -p /var/rootdirs/opt/platform && chmod 755 /var/rootdirs/opt/platform',
+      onlyif   => 'test -L /var/rootdirs/opt/platform',
+      provider => shell,
+      before   => File['/opt/platform'],
+    }
+
+    file { '/opt/platform':
+      ensure => directory,
+      mode   => '0755',
+    }
+  }
+}

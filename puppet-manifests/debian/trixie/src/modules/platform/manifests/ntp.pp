@@ -88,10 +88,13 @@ class platform::ntp (
 
 class platform::ntp::server {
 
-  if $personality == 'controller' {
+  include ::platform::params
+
+  # Only the Service Manager pair serves time. A controller past the pair
+  # takes the client configuration, see platform::ntp::client.
+  if $personality == 'controller' and $::platform::params::sm_managed_controller {
     include ::platform::ntp
 
-    include ::platform::params
     include ::platform::network::mgmt::ipv4::params
     include ::platform::network::mgmt::ipv6::params
     include ::platform::network::oam::ipv4::params
@@ -127,7 +130,12 @@ class platform::ntp::server {
 
 class platform::ntp::client {
 
-  if $personality != 'controller' {
+  include ::platform::params
+
+  # Also a controller past the Service Manager pair: it has no mate to peer
+  # with and no OAM route to the external servers, so like a worker it
+  # synchronizes to the pair over the management network.
+  if $personality != 'controller' or !$::platform::params::sm_managed_controller {
     include ::platform::ntp
 
     include ::platform::network::mgmt::ipv4::params

@@ -14,6 +14,7 @@ class platform::network::pxeboot::ipv4::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::pxeboot::ipv6::params(
@@ -31,6 +32,7 @@ class platform::network::pxeboot::ipv6::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::pxeboot::params(
@@ -70,6 +72,7 @@ class platform::network::mgmt::ipv4::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::mgmt::ipv6::params(
@@ -87,6 +90,7 @@ class platform::network::mgmt::ipv6::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::mgmt::params(
@@ -130,6 +134,7 @@ class platform::network::oam::ipv4::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::oam::ipv6::params(
@@ -147,6 +152,7 @@ class platform::network::oam::ipv6::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::oam::params(
@@ -186,6 +192,7 @@ class platform::network::cluster_host::ipv4::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::cluster_host::ipv6::params(
@@ -203,6 +210,7 @@ class platform::network::cluster_host::ipv6::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::cluster_host::params(
@@ -242,6 +250,7 @@ class platform::network::cluster_pod::ipv4::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::cluster_pod::ipv6::params(
@@ -259,6 +268,7 @@ class platform::network::cluster_pod::ipv6::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::cluster_pod::params(
@@ -298,6 +308,7 @@ class platform::network::cluster_service::ipv4::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::cluster_service::ipv6::params(
@@ -315,6 +326,7 @@ class platform::network::cluster_service::ipv6::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::cluster_service::params(
@@ -354,6 +366,7 @@ class platform::network::ironic::ipv4::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::ironic::ipv6::params(
@@ -371,6 +384,7 @@ class platform::network::ironic::ipv6::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::ironic::params(
@@ -410,6 +424,7 @@ class platform::network::admin::ipv4::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::admin::ipv6::params(
@@ -427,6 +442,7 @@ class platform::network::admin::ipv6::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::admin::params(
@@ -467,6 +483,7 @@ class platform::network::multicast::ipv4::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::multicast::ipv6::params(
@@ -483,6 +500,7 @@ class platform::network::multicast::ipv6::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
 ) { }
 
 class platform::network::multicast::params(

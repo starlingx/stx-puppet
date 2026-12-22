@@ -515,7 +515,32 @@ class platform::kubernetes::haproxy {
       $controller_1_cluster_host_ip = $::platform::network::cluster_host::params::controller1_address
     }
     default: {
-      fail("Hostname must be either ${controller_0_hostname} or ${controller_1_hostname}")
+      # Multiplex: controller-2+ are full networking/Kubernetes peers but are
+      # not SM-managed or SWACT targets. Source this host's own
+      # per-network unit address from the controller_unit_addresses hash
+      # (keyed by the controller index, e.g. '2') instead of a hardcoded
+      # controller-0/1 case. A hostname that is not controller-<N> yields an
+      # undef index lookup, matching prior undef-address behaviour.
+      $ctrl_index = regsubst($facts['networking']['hostname'], '^controller-', '')
+      $ipv4_oam_host_ip = $platform::network::oam::ipv4::params::controller_unit_addresses[$ctrl_index]
+      $ipv6_oam_host_ip = $platform::network::oam::ipv6::params::controller_unit_addresses[$ctrl_index]
+      $ipv4_mgmt_host_ip = $platform::network::mgmt::ipv4::params::controller_unit_addresses[$ctrl_index]
+      $ipv6_mgmt_host_ip = $platform::network::mgmt::ipv6::params::controller_unit_addresses[$ctrl_index]
+      $ipv4_admin_host_ip = $platform::network::admin::ipv4::params::controller_unit_addresses[$ctrl_index]
+      $ipv6_admin_host_ip = $platform::network::admin::ipv6::params::controller_unit_addresses[$ctrl_index]
+      $ipv4_cluster_host_ip = $platform::network::cluster_host::ipv4::params::controller_unit_addresses[$ctrl_index]
+      $ipv6_cluster_host_ip = $platform::network::cluster_host::ipv6::params::controller_unit_addresses[$ctrl_index]
+      $primary_cluster_host_ip = $platform::network::cluster_host::params::controller_unit_addresses[$ctrl_index]
+      # Local apiserver backend peer defaults to controller-0; the OAM backend
+      # below enumerates all controllers for full HA load-balancing.
+      $cluster_host_peer_ip = $platform::network::cluster_host::params::controller0_address
+
+      # Controllers past the SM pair still emit the SM-pair backend as a fallback
+      # when controller_unit_addresses is unavailable (pre-multiplex hieradata),
+      # and the internal backend references both unconditionally, so define them
+      # here too or the catalog fails to compile on controller-2+.
+      $controller_0_cluster_host_ip = $::platform::network::cluster_host::params::controller0_address
+      $controller_1_cluster_host_ip = $::platform::network::cluster_host::params::controller1_address
     }
   }
 
@@ -686,6 +711,7 @@ class platform::kubernetes::haproxy {
     name             => 'k8s-backend-internal',
     options          => $internal_backend_options,
   }
+
 }
 
 class platform::kubernetes::cleanup_kubeadm_stale {
@@ -750,7 +776,13 @@ class platform::kubernetes::master::init
     $local_registry_auth = "${::platform::dockerdistribution::params::registry_username}:${::platform::dockerdistribution::params::registry_password}" # lint:ignore:140chars
     $creds_command = '$(cat /tmp/puppet/registry_credentials)'
 
-    $generate_super_conf = true
+    # On the SM pair, super-admin.conf comes from 'kubeadm init' on the
+    # initial controller and from this exec on the other one, including a
+    # controller-0 that was deleted and re-added. Multiplex controllers past
+    # the SM pair are joined, not init'd, so kubeadm has no local
+    # ClusterConfiguration to read an advertise address from and the phase
+    # fails on 0.0.0.0. Skip the exec only for those controllers.
+    $generate_super_conf = $::platform::params::sm_managed_controller
 
     $resource_title = 'pre pull k8s images'
     $command = "kubeadm --kubeconfig=/etc/kubernetes/admin.conf config images list --kubernetes-version ${version} | grep -v '/etcd:' | xargs -i crictl pull --creds ${creds_command} registry.local:9001/{}" # lint:ignore:140chars
@@ -947,7 +979,10 @@ class platform::kubernetes::master
 
   Class['::platform::sysctl::controller::reserve_ports'] -> Class[$name]
   Class['::platform::k8splatform'] -> Class[$name]
-  Class['::platform::etcd'] -> Class[$name]
+  # etcd only runs on the SM-managed controllers in multiplex mode
+  if defined(Class['::platform::etcd']) {
+    Class['::platform::etcd'] -> Class[$name]
+  }
   Class['::platform::docker::config'] -> Class[$name]
   Class['::platform::containerd::config'] -> Class[$name]
   # Ensure DNS is configured as name resolution is required when
@@ -1426,7 +1461,14 @@ class platform::kubernetes::master::change_apiserver_parameters (
   include ::platform::params
   include ::platform::network::cluster_host::params
 
-  if $::platform::params::hostname == 'controller-0' {
+  # This host's own cluster-host unit address, so a controller past the
+  # Service Manager pair does not advertise controller-1's. Falls back to the
+  # pair parameters when controller_unit_addresses is not populated.
+  $ctrl_index = regsubst($::platform::params::hostname, '^controller-(\d+)$', '\1')
+  $unit_addresses = $::platform::network::cluster_host::params::controller_unit_addresses
+  if $unit_addresses and $unit_addresses[$ctrl_index] {
+    $cluster_host_addr = $unit_addresses[$ctrl_index]
+  } elsif $::platform::params::hostname == 'controller-0' {
     $cluster_host_addr = $::platform::network::cluster_host::params::controller0_address
   } else {
     $cluster_host_addr = $::platform::network::cluster_host::params::controller1_address

@@ -3,10 +3,71 @@ class platform::sm::params (
   $cluster_host_ip_multicast = undef,
 ) { }
 
+# Controllers outside the SM-managed pair (multiplex controller-2 and
+# up) take no part in swact and must not run SM or the SM-pair-only
+# services. They are stopped and masked here.
+class platform::sm::disabled {
+  # Masked, not only disabled: the package preset enables these units, so
+  # systemd queues their start at boot after config.service, and a start
+  # queued before this stop runs once config.service finishes. A masked
+  # unit is never started.
+  service { 'sm':
+    ensure => 'stopped',
+    enable => mask,
+  }
+  service { 'sm-watchdog':
+    ensure => 'stopped',
+    enable => mask,
+  }
+  # Clear a failed state left by an earlier boot; a unit that is not
+  # failed is left alone.
+  exec { 'reset-failed sm':
+    command => '/usr/bin/systemctl reset-failed sm.service',
+    onlyif  => '/usr/bin/systemctl is-failed --quiet sm.service',
+    require => Service['sm'],
+  }
+  exec { 'reset-failed sm-watchdog':
+    command => '/usr/bin/systemctl reset-failed sm-watchdog.service',
+    onlyif  => '/usr/bin/systemctl is-failed --quiet sm-watchdog.service',
+    require => Service['sm-watchdog'],
+  }
+  # Take sm out of pmon before stopping it: pmon-stop ends the monitoring,
+  # and removing the config keeps pmon from monitoring the absent process
+  # again, which would make hostwd reset the host in a loop.
+  exec { 'stop pmon monitoring of sm':
+    command => '/usr/local/sbin/pmon-stop sm',
+    onlyif  => '/usr/bin/test -f /etc/pmon.d/sm.conf',
+  }
+  -> file { '/etc/pmon.d/sm.conf':
+    ensure => absent,
+  }
+  -> Service['sm']
+  # hbsAgent is not managed by SM: mtce-control ships its own systemd unit
+  # and pmon config, so excluding SM does not stop it. Its cluster code maps
+  # only controller-0 and controller-1 to a controller index, so it has no
+  # valid identity on controller-2+. Take it out of pmon the same way, then
+  # stop it.
+  exec { 'stop pmon monitoring of hbsAgent':
+    command => '/usr/local/sbin/pmon-stop hbsAgent',
+    onlyif  => '/usr/bin/test -f /etc/pmon.d/hbsAgent.conf',
+  }
+  -> file { '/etc/pmon.d/hbsAgent.conf':
+    ensure => absent,
+  }
+  -> service { 'hbsAgent':
+    ensure => 'stopped',
+    enable => mask,
+  }
+}
+
 class platform::sm
   inherits ::platform::sm::params {
 
   include ::platform::params
+  unless $::platform::params::sm_managed_controller {
+    include ::platform::sm::disabled
+    return()
+  }
   $controller_0_hostname         = $platform::params::controller_0_hostname
   $controller_1_hostname         = $platform::params::controller_1_hostname
   $platform_sw_version           = $platform::params::software_version
