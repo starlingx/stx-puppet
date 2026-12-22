@@ -1,11 +1,13 @@
-<%- # Determine the local fixed member name and addresses based on hostname -%>
-<%- if scope['platform::params::hostname'] == 'controller-0' -%>
-<%- fixed_name = "#{@fixed_name_prefix}-0" -%>
-<%- ctrl_addr = @cluster_host_controller0_address -%>
-<%- else -%>
-<%- fixed_name = "#{@fixed_name_prefix}-1" -%>
-<%- ctrl_addr = @cluster_host_controller1_address -%>
-<%- end -%>
+<%- # The local fixed member name and address come from the manifest, which
+    # derives them from THIS host's controller unit number. Do not re-derive
+    # them here as "controller-0 or else controller-1": on a multiplex system
+    # that gives controller-2 (and every later controller) the name fixed-1 and
+    # controller-1's cluster-host address, so etcd-fixed advertises an address
+    # the host does not own, the service never starts, fixed-N is never
+    # registered, and 850.003 can never clear.
+-%>
+<%- fixed_name = @local_fixed_name -%>
+<%- ctrl_addr = @local_fixed_address -%>
 <%- if @bind_address_version.to_i == scope['platform::params::ipv6'].to_i -%>
 <%- fixed_client_url = "https://[#{ctrl_addr}]:#{@port}" -%>
 <%- fixed_peer_url = "https://[#{ctrl_addr}]:#{@peer_port}" -%>

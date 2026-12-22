@@ -42,9 +42,16 @@ if $::platform::params::sm_managed_controller {
   include ::platform::ldap::server
   include ::platform::amqp::rabbitmq
   include ::platform::postgresql::server
-  include ::platform::etcd
   include ::platform::dockerdistribution
 }
+
+# etcd is NOT SM-pair-only: on multiplex every controller runs a fixed etcd
+# member of its own (fixed-N), so controller-2+ need this class too. The class
+# itself selects a fixed-only path for them, with no DRBD and no floating
+# instance. Without this they get no etcd-fixed unit, no /etc/default/etcd-fixed
+# and no data directory, while the membership audit still registers a member for
+# them - leaving the cluster permanently short of a voter.
+include ::platform::etcd
 
 include ::platform::exports
 include ::platform::dns

@@ -215,7 +215,7 @@ def install(new, target):
     os.replace(staged, target)
 
 
-def maintain_local_member(address=None, floating=None):
+def maintain_local_member(address=None, floating=None, check=False):
     """Name this host's addresses in its own fixed member certificate.
 
     A fixed member's certificate names the address that member binds and,
@@ -252,14 +252,16 @@ def maintain_local_member(address=None, floating=None):
     present = cert_ip_sans(cert)
     held = set(a for a in map(canonical, present) if a is not None)
     missing = [a for a in wanted if canonical(a) not in held]
-    loopback = set(map(canonical, LOOPBACK))
     others = [a for a in present
-              if canonical(a) not in loopback and
+              if canonical(a) not in set(map(canonical, LOOPBACK)) and
               canonical(a) not in set(map(canonical, wanted))]
     stale = others if explicit else []
     if not missing and not stale:
         print("member %s already names %s" % (name, ', '.join(wanted)))
         return 0
+    if check:
+        print("member %s certificate needs a reissue" % name)
+        return 1
 
     # The unit address first, as kube-cert-rotation.sh may read it from
     # there. Without the unit address from the caller, the address read from
@@ -316,6 +318,10 @@ def parse_args(argv):
                         help="address this host's fixed member binds")
     parser.add_argument('--floating-address',
                         help="cluster-host floating address")
+    # --check only reports: exit 1 when a reissue is due, so it can serve as
+    # a puppet 'unless' guard using the same comparison as the reissue.
+    parser.add_argument('--check', action='store_true',
+                        help="exit 1 if a reissue is needed; change nothing")
     try:
         args = parser.parse_intermixed_args(argv)
     except SystemExit as exc:
@@ -337,9 +343,19 @@ def main():
 
     # The member is checked even with no shared addresses to add: its
     # certificate is separate from the shared ones.
-    rc = maintain_local_member(args.local_address, args.floating_address)
+    rc = maintain_local_member(args.local_address, args.floating_address,
+                               args.check)
 
-    wanted = [a for a in args.addresses if a]
+    wanted = []
+    for address in (a for a in args.addresses if a):
+        # An entry that is not an IP address can never appear in the
+        # certificate, so keeping it would make --check fail and the reissue
+        # regenerate the certificate on every apply with an unchanged SAN
+        # set. Drop it, and say so.
+        if canonical(address.strip('[]')) is None:
+            print("WARNING: ignoring %r: not an IP address" % address)
+            continue
+        wanted.append(address)
     if not wanted:
         print("no addresses given for the shared certificates")
         return rc
@@ -351,6 +367,9 @@ def main():
     if not missing:
         print("etcd certificate already names %s" % ', '.join(wanted))
         return rc
+    if args.check:
+        print("etcd certificate is missing SANs: %s" % ', '.join(missing))
+        return 1
 
     # Unioned canonically, so one address in two spellings is listed once.
     sans = []
@@ -365,6 +384,20 @@ def main():
     print("regenerating etcd certificates; missing SANs: %s"
           % ', '.join(missing))
     for cert_dir, name in CERTS:
+        # A controller past the Service Manager pair runs this during its FIRST
+        # unlock, before it has joined Kubernetes, so /etc/kubernetes/pki does
+        # not exist yet and apiserver-etcd-client.key is absent. openssl then
+        # fails, this script returns 1, and the puppet Exec fails the whole
+        # unlock -- the host never configures and sits unlocked/disabled/failed.
+        # The etcd server certificate is the one that must be reissued now (its
+        # own unit address has to be in the SANs before etcd-fixed can complete
+        # peer TLS); the apiserver client cert is issued later by kubeadm when
+        # the host joins, so only that one may be skipped. A missing etcd
+        # server key is still an error and fails below.
+        key = os.path.join(cert_dir, '%s.key' % name)
+        if cert_dir == APISERVER_DIR and not os.path.exists(key):
+            print("skipping %s: %s does not exist yet" % (name, key))
+            continue
         try:
             done = regenerate(cert_dir, name, sans)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired,
