@@ -558,6 +558,7 @@ class platform::kubernetes::haproxy {
   # - Denied (invalid client certificate or invalid subject fields)
 
   $haproxy_port = '6443'
+  $kube_apiserver_port = '16443'
   $ssl_server_option = "ssl crt ${server_crt} verify optional ca-file ${ca_crt}"
   $ssl_client_option_auth_token = "check-ssl ssl verify required ca-file ${ca_crt}"
   $ssl_client_option_auth_crt = "check-ssl ssl verify required crt ${client_crt} ca-file ${ca_crt}"
@@ -597,52 +598,76 @@ class platform::kubernetes::haproxy {
     options          => $http_frontend_options,
   }
 
-  # TODO: consider moving to platform::kubernetes::params
-  $kube_apiserver_port = '16443'
-
-  # OAM external backends: load-balance across both kube-apiserver instances.
-  # HAProxy terminates TLS on the frontend (port 6443) and connects directly
-  # to kube-apiserver on each controller's cluster-host unit address (port
-  # 16443). The /readyz health check removes an unhealthy apiserver from
-  # rotation within ~9s (3 failed checks x 3s interval).
-  if $::platform::params::system_mode != 'simplex' {
-    $oam_backend_options = {
-      'balance'    => 'roundrobin',
-      'option'     => 'httpchk',
-      'http-check' => 'send meth GET uri /readyz',
-      'server'     => [
-        "s-k8s-controller-0 ${controller_0_cluster_host_ip}:${kube_apiserver_port} ${ssl_client_option_auth_token} check check-ssl verify none inter 3s fall 3 rise 1", # lint:ignore:140chars
-        "s-k8s-controller-1 ${controller_1_cluster_host_ip}:${kube_apiserver_port} ${ssl_client_option_auth_token} check check-ssl verify none inter 3s fall 3 rise 1", # lint:ignore:140chars
-      ],
-    }
-    $oam_backend_crt_options = {
-      'balance'    => 'roundrobin',
-      'option'     => 'httpchk',
-      'http-check' => 'send meth GET uri /readyz',
-      'server'     => [
-        "s-k8s-controller-0 ${controller_0_cluster_host_ip}:${kube_apiserver_port} ${ssl_client_option_auth_crt} check check-ssl verify none inter 3s fall 3 rise 1", # lint:ignore:140chars
-        "s-k8s-controller-1 ${controller_1_cluster_host_ip}:${kube_apiserver_port} ${ssl_client_option_auth_crt} check check-ssl verify none inter 3s fall 3 rise 1", # lint:ignore:140chars
-      ],
+  # Balance OAM kube-apiserver traffic across every controller's
+  # cluster-host unit address (16443); /readyz drops an unhealthy one in
+  # about 9s (3 x 3s). An empty unit map (pre-multiplex hieradata,
+  # simplex) falls back to the controller-0/controller-1 pair.
+  # Only multiplex uses the map. Duplex keeps the pair, whose addresses
+  # exist from bootstrap, so controller-1 is listed before it is installed.
+  $apiserver_unit_addresses = $::platform::network::cluster_host::params::controller_unit_addresses
+  if $::platform::params::system_mode == 'multiplex' {
+    $apiserver_units = $apiserver_unit_addresses.filter |$unit, $addr| {
+      $addr =~ NotUndef and $addr != ''
     }
   } else {
-    $oam_backend_options = {
-      'server' => "s-k8s-controller-0 ${controller_0_cluster_host_ip}:${kube_apiserver_port} ${ssl_client_option_auth_token}",
+    $apiserver_units = {}
+  }
+  $check_opts = 'check check-ssl verify none inter 3s fall 3 rise 1'
+
+  if empty($apiserver_units) {
+    # No unit address map (pre-multiplex hieradata, and simplex, which has no
+    # per-controller cluster-host addresses at all): balance across whichever
+    # members of the SM pair are addressable. Naming controller-1 when it has
+    # no address renders a server line with an empty address, which haproxy
+    # rejects, taking every platform OAM frontend down.
+    if $controller_1_cluster_host_ip =~ NotUndef {
+      $oam_backend_servers = [
+        "s-k8s-controller-0 ${controller_0_cluster_host_ip}:${kube_apiserver_port} ${ssl_client_option_auth_token} ${check_opts}", # lint:ignore:140chars
+        "s-k8s-controller-1 ${controller_1_cluster_host_ip}:${kube_apiserver_port} ${ssl_client_option_auth_token} ${check_opts}", # lint:ignore:140chars
+      ]
+      $oam_backend_crt_servers = [
+        "s-k8s-controller-0 ${controller_0_cluster_host_ip}:${kube_apiserver_port} ${ssl_client_option_auth_crt} ${check_opts}", # lint:ignore:140chars
+        "s-k8s-controller-1 ${controller_1_cluster_host_ip}:${kube_apiserver_port} ${ssl_client_option_auth_crt} ${check_opts}", # lint:ignore:140chars
+      ]
+    } else {
+      $oam_backend_servers = [
+        "s-k8s-controller-0 ${controller_0_cluster_host_ip}:${kube_apiserver_port} ${ssl_client_option_auth_token} ${check_opts}", # lint:ignore:140chars
+      ]
+      $oam_backend_crt_servers = [
+        "s-k8s-controller-0 ${controller_0_cluster_host_ip}:${kube_apiserver_port} ${ssl_client_option_auth_crt} ${check_opts}", # lint:ignore:140chars
+      ]
     }
-    $oam_backend_crt_options = {
-      'server' => "s-k8s-controller-0 ${controller_0_cluster_host_ip}:${kube_apiserver_port} ${ssl_client_option_auth_crt}",
+  } else {
+    $oam_backend_servers = $apiserver_units.map |$unit, $addr| {
+      "s-k8s-controller-${unit} ${addr}:${kube_apiserver_port} ${ssl_client_option_auth_token} ${check_opts}" # lint:ignore:140chars
+    }
+    $oam_backend_crt_servers = $apiserver_units.map |$unit, $addr| {
+      "s-k8s-controller-${unit} ${addr}:${kube_apiserver_port} ${ssl_client_option_auth_crt} ${check_opts}" # lint:ignore:140chars
     }
   }
 
+  # In OAM, we need two backends: one for requests with tokens (default) and one
+  # for requests with client certificates (only admin credentials)
   haproxy::backend { 'k8s-backend':
     collect_exported => false,
     name             => 'k8s-backend',
-    options          => $oam_backend_options,
+    options          => {
+      'balance'    => 'roundrobin',
+      'option'     => 'httpchk',
+      'http-check' => 'send meth GET uri /readyz',
+      'server'     => $oam_backend_servers,
+    },
   }
 
   haproxy::backend { 'k8s-backend-client-crt':
     collect_exported => false,
     name             => 'k8s-backend-client-crt',
-    options          => $oam_backend_crt_options,
+    options          => {
+      'balance'    => 'roundrobin',
+      'option'     => 'httpchk',
+      'http-check' => 'send meth GET uri /readyz',
+      'server'     => $oam_backend_crt_servers,
+    },
   }
 
   # SSL Passtrough (Cluster Host/Management -> kube-apiserver)
@@ -689,15 +714,23 @@ class platform::kubernetes::haproxy {
   # allowing internal cluster traffic (kubelets, controller-manager, scheduler)
   # to continue through the remaining healthy apiserver during failover.
   if $::platform::params::system_mode != 'simplex' {
+    $internal_check_opts = 'check check-ssl verify none inter 2s fall 2 rise 1'
+    if empty($apiserver_units) {
+      $internal_backend_servers = [
+        "s-k8s-internal-controller-0 ${controller_0_cluster_host_ip}:${kube_apiserver_port} ${internal_check_opts}", # lint:ignore:140chars
+        "s-k8s-internal-controller-1 ${controller_1_cluster_host_ip}:${kube_apiserver_port} ${internal_check_opts}", # lint:ignore:140chars
+      ]
+    } else {
+      $internal_backend_servers = $apiserver_units.map |$unit, $addr| {
+        "s-k8s-internal-controller-${unit} ${addr}:${kube_apiserver_port} ${internal_check_opts}" # lint:ignore:140chars
+      }
+    }
     $internal_backend_options = {
       'mode'       => 'tcp',
       'balance'    => 'roundrobin',
       'option'     => 'httpchk',
       'http-check' => 'send meth GET uri /readyz',
-      'server'     => [
-        "s-k8s-internal-controller-0 ${controller_0_cluster_host_ip}:${kube_apiserver_port} check check-ssl verify none inter 2s fall 2 rise 1", # lint:ignore:140chars
-        "s-k8s-internal-controller-1 ${controller_1_cluster_host_ip}:${kube_apiserver_port} check check-ssl verify none inter 2s fall 2 rise 1", # lint:ignore:140chars
-      ],
+      'server'     => $internal_backend_servers,
     }
   } else {
     $internal_backend_options = {
@@ -712,6 +745,12 @@ class platform::kubernetes::haproxy {
     options          => $internal_backend_options,
   }
 
+  # HAProxy is an SM service in the oam-services group, dependent on the OAM
+  # address being active. It exists to terminate the floating addresses, and
+  # controller-2+ never hold one, so it is stopped and disabled there. That is
+  # done in platform::haproxy::server, which owns Service[haproxy] through the
+  # haproxy module: a second declaration of it here would mean the catalog
+  # could not compile on controller-2+, where both classes are applied.
 }
 
 class platform::kubernetes::cleanup_kubeadm_stale {
