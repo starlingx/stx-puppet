@@ -51,6 +51,7 @@ class platform::network::pxeboot::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
   $mtu = undef,
 ) { }
 
@@ -106,6 +107,7 @@ class platform::network::mgmt::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
   $mtu = 1500,
   # network type specific parameters
   # TODO: remove platform_nfs_address when StarlingX rel 6 and 7 are not being used anymore
@@ -165,6 +167,7 @@ class platform::network::oam::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
   $mtu = 1500,
 ) { }
 
@@ -220,6 +223,7 @@ class platform::network::cluster_host::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
   $mtu = 1500,
 ) { }
 
@@ -275,6 +279,7 @@ class platform::network::cluster_pod::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
   $mtu = 1500,
 ) { }
 
@@ -330,6 +335,7 @@ class platform::network::cluster_service::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
   $mtu = 1500,
 ) { }
 
@@ -385,6 +391,7 @@ class platform::network::ironic::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
   $mtu = 1500,
 ) { }
 
@@ -440,6 +447,7 @@ class platform::network::admin::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
   $mtu = 1500,
   # network type specific parameters
 ) { }
@@ -495,6 +503,7 @@ class platform::network::multicast::params(
   $controller_address_url = undef,  # controller floating url address
   $controller0_address = undef, # controller unit0
   $controller1_address = undef, # controller unit1
+  $controller_unit_addresses = {}, # multiplex: controller index -> unit addr
   $mtu = 1500,
   # network type specific parameters
   # TODO: remove platform_nfs_address when StarlingX rel 6 and 7 are not being used anymore
