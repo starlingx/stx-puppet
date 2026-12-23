@@ -29,8 +29,10 @@ import logging
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 LOG = logging.getLogger("etcd-fixed-membership")
@@ -43,6 +45,13 @@ CERT_FILE = "/etc/etcd/etcd-client.crt"
 KEY_FILE = "/etc/etcd/etcd-client.key"
 SERVER_CERT_FILE = "/etc/etcd/etcd-server.crt"
 SERVER_KEY_FILE = "/etc/etcd/etcd-server.key"
+CA_KEY_FILE = "/etc/etcd/ca.key"
+OPENSSL = "/usr/bin/openssl"
+RENEWED_CERT_DAYS = 365
+PLATFORM_CONF = "/etc/platform/platform.conf"
+# Shared copy of the client certificate; controller_config copies it to
+# /etc/etcd at every boot.
+SHARED_ETCD_DIR = "/opt/platform/config/%s/etcd"
 # TRIES * (COMMAND_TIMEOUT + DIAL_TIMEOUT + 1 + SLEEP) must stay below
 # TimeoutStartSec in etcd-fixed.service.erb (currently 600s).
 TRIES = 30
@@ -150,6 +159,137 @@ def preflight(env):
         raise RuntimeError("%s is missing or not executable" % ETCDCTL)
 
     LOG.info("preflight checks passed; safe to register this member")
+
+
+def run_openssl(args):
+    """Run openssl and raise RuntimeError on failure."""
+    proc = subprocess.run([OPENSSL] + args, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError("openssl %s failed: %s"
+                           % (args[0], proc.stderr.strip()))
+    return proc
+
+
+def cert_expired(path):
+    """Return True when the certificate at path is expired."""
+    proc = subprocess.run([OPENSSL, "x509", "-noout", "-checkend", "0",
+                           "-in", path],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, check=False)
+    # checkend exits 1 both for "will expire" and for an unreadable file;
+    # only the first one prints this message.
+    return proc.returncode == 1 and "will expire" in proc.stdout
+
+
+def replace_file(src, dest):
+    """Atomically replace dest with src, keeping its mode and owner."""
+    dest_stat = os.stat(dest)
+    tmp_fd, tmp_path = tempfile.mkstemp(
+        prefix=".%s." % os.path.basename(dest), dir=os.path.dirname(dest))
+    try:
+        with os.fdopen(tmp_fd, "wb") as tmp_file, open(src, "rb") as src_file:
+            shutil.copyfileobj(src_file, tmp_file)
+            tmp_file.flush()
+            os.fchown(tmp_file.fileno(), dest_stat.st_uid, dest_stat.st_gid)
+            os.fchmod(tmp_file.fileno(), stat.S_IMODE(dest_stat.st_mode))
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_path, dest)
+    except OSError:
+        os.unlink(tmp_path)
+        raise
+
+
+def reissue_cert(cert_path, key_path):
+    """Re-sign an expired certificate with the etcd CA.
+
+    Errors are handled by the caller.
+    """
+    work_dir = tempfile.mkdtemp(prefix="etcd-cert-")
+    try:
+        csr = os.path.join(work_dir, "req.csr")
+        new_cert = os.path.join(work_dir, "new.crt")
+        run_openssl(["x509", "-x509toreq", "-in", cert_path,
+                     "-signkey", key_path, "-copy_extensions", "copyall",
+                     "-out", csr])
+        run_openssl(["x509", "-req", "-in", csr,
+                     "-CA", CA_FILE, "-CAkey", CA_KEY_FILE,
+                     "-CAcreateserial", "-copy_extensions", "copyall",
+                     "-days", str(RENEWED_CERT_DAYS), "-out", new_cert])
+        replace_file(new_cert, cert_path)
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def renew_expired_certs(env):
+    """Re-issue expired local certificates before etcd starts.
+
+    Only expired certificates are handled here; As etc-fixed blocks sm boot.
+    Renewal ahead of expiry stays with kube-cert-rotation.sh.
+
+    Best effort: a failure is logged and start-up continues as before.
+    """
+    pairs = []
+    for cert_key, key_key in (("ETCD_CERT_FILE", "ETCD_KEY_FILE"),
+                              ("ETCD_PEER_CERT_FILE", "ETCD_PEER_KEY_FILE")):
+        cert_path, key_path = env.get(cert_key), env.get(key_key)
+        if cert_path and key_path and (cert_path, key_path) not in pairs:
+            pairs.append((cert_path, key_path))
+    if (CERT_FILE, KEY_FILE) not in pairs:
+        pairs.append((CERT_FILE, KEY_FILE))
+
+    expired = [(cert, key) for cert, key in pairs
+               if os.path.isfile(cert) and cert_expired(cert)]
+    if not expired:
+        return
+
+    if cert_expired(CA_FILE):
+        LOG.error("etcd CA %s is expired; cannot re-issue %s", CA_FILE,
+                  ", ".join(cert for cert, _ in expired))
+        return
+
+    for cert_path, key_path in expired:
+        try:
+            reissue_cert(cert_path, key_path)
+            LOG.warning("certificate %s was expired; re-issued it for %d days",
+                        cert_path, RENEWED_CERT_DAYS)
+        except (RuntimeError, OSError) as exc:
+            LOG.error("could not re-issue expired certificate %s: %s", cert_path, exc)
+
+
+def sync_shared_client_cert():
+    """Replace an expired shared client certificate with the local one.
+
+    controller_config copies the shared client certificate to /etc/etcd at
+    every boot, so an expired shared copy undoes the local renewal. Only
+    done when the local certificate is valid and both copies use the same
+    key. Best effort, like renew_expired_certs().
+    """
+    try:
+        sw_version = read_env(PLATFORM_CONF).get("sw_version")
+    except OSError:
+        return
+    if not sw_version:
+        return
+    shared_dir = SHARED_ETCD_DIR % sw_version
+    shared_cert = os.path.join(shared_dir, os.path.basename(CERT_FILE))
+    shared_key = os.path.join(shared_dir, os.path.basename(KEY_FILE))
+    if not (os.path.isfile(shared_cert) and os.path.isfile(shared_key)):
+        return
+    if not cert_expired(shared_cert) or cert_expired(CERT_FILE):
+        return
+    try:
+        with open(shared_key, "rb") as shared, open(KEY_FILE, "rb") as local:
+            if shared.read() != local.read():
+                LOG.error("shared client key %s differs from %s; not "
+                          "replacing expired %s", shared_key, KEY_FILE,
+                          shared_cert)
+                return
+        replace_file(CERT_FILE, shared_cert)
+        LOG.warning("shared client certificate %s was expired; replaced it "
+                    "with %s", shared_cert, CERT_FILE)
+    except OSError as exc:
+        LOG.error("could not replace expired %s: %s", shared_cert, exc)
 
 
 def run_etcdctl(args, endpoint=None, check=True):
@@ -419,6 +559,11 @@ def handle_pre_start():  # pylint: disable=too-many-locals,too-many-branches,too
     if not name or not peer_url:
         raise RuntimeError("%s is missing ETCD_NAME or peer URL" % ENV_FILE)
 
+    # Before the restart early-return below: a restart after a long power-off
+    # is exactly the case with expired certificates.
+    renew_expired_certs(env)
+    sync_shared_client_cert()
+
     # Wait for the listen IP to appear on an interface before proceeding.
     # On boot the address may not be placed yet; etcd fails to bind without it.
     listen_urls = env.get("ETCD_LISTEN_PEER_URLS", "")
@@ -535,6 +680,11 @@ def handle_post_start():
     env = read_env(ENV_FILE)
     local_endpoint = env.get("ETCD_ADVERTISE_CLIENT_URLS", "")
     member_name = env.get("ETCD_NAME", "unknown")
+
+    # The boot-time copy in controller_config can put back an expired client
+    # certificate after the pre-start step; the health check below uses it.
+    renew_expired_certs(env)
+    sync_shared_client_cert()
 
     if not local_endpoint:
         LOG.warning("no advertise client URL, skipping health check")
