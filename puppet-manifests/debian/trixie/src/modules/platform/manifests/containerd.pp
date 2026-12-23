@@ -5,7 +5,7 @@ class platform::containerd::params (
   $no_proxy     = undef,
   $k8s_registry    = undef,
   $insecure_registries = undef,
-  $k8s_cni_bin_dir = '/var/opt/cni/bin',
+  $k8s_cni_bin_dir = '/opt/cni/bin',
   $stream_server_address = 'localhost',
   $custom_container_runtime = undef,
 ) { }
@@ -118,6 +118,8 @@ class platform::containerd::config
 
   # get cni bin directory
   $k8s_cni_bin_dir = $platform::kubernetes::params::k8s_cni_bin_dir
+  $k8s_cni_packaged_bin_dir = $platform::kubernetes::params::k8s_cni_packaged_bin_dir
+  $k8s_cni_legacy_bin_dir = $platform::kubernetes::params::k8s_cni_legacy_bin_dir
 
   # generate the registry auth
   $registry_auth = chomp(
